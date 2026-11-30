@@ -924,6 +924,10 @@
         "script": "bao-codex-mode.ps1"
       },
       {
+        "event": "UserPromptSubmit",
+        "script": "push-ok-flag.ps1"
+      },
+      {
         "event": "PreCompact",
         "matcher": "auto|manual",
         "script": "precompact-handoff.ps1",

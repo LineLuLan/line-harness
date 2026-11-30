@@ -287,6 +287,11 @@
           },
           {
             "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\ADMIN\\.claude\\hooks\\push-ok-flag.ps1\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
             "command": "node \"C:\\Users\\ADMIN\\.claude\\hooks\\inel-event.js\"",
             "timeout": 10,
             "async": true

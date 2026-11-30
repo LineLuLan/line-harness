@@ -31,7 +31,7 @@
 - [Codex multi-turn](codex-multi-turn.md) — 1/10: bỏ codex MCP (gỡ ở CLI 0.154); nhiều lượt = codex-do -Resume (session id lọc theo cwd); plugin rescue nuốt dấu \ → dùng / trong prompt
 - [Harness worker deaths](harness-worker-deaths.md) — 9/10: Claude Code giết cả cây tiến trình của lệnh nền khi dừng nó (đã thử nghiệm); worker phải khởi động qua WMI; Codex sub-agent làm hỏng resume
 - [Harness upgrade mandate](harness-upgrade-mandate.md) — 10/10 Line: cứ nâng cấp + fix bug harness đến nơi đến chốn, báo ngắn; vẫn hỏi trước việc ngoài harness/khó hoàn tác
-- [Line Harness repo](line-harness-repo.md) — 7/11: backup public LineLuLan/line-harness (MIT), local D:\01_Workspaces\line-harness; đã lọc token; Line tự chạy bước gom + push
+- [Line Harness repo](line-harness-repo.md) — public LineLuLan/line-harness, local D:\01_Workspaces\line-harness; refresh = sync.ps1 (PII redact + leak block), push flag = Line types "push ok" (hook push-ok-flag.ps1)
 - [context7 luôn được phép](feedback-context7-always-allowed.md) — 9/11 Line: dùng context7 thoải mái, không cần hỏi; đã thêm allow rule
 - [Không nói quá chắc](feedback-no-overclaim.md) — ghi rõ mức bằng chứng: đã kiểm trên máy / một nguồn / đoán; 14/10 lỡ khẳng định "Windows sẽ tự thay chứng chỉ"
 - [Codex hết quota 11/11](codex-quota-out-2026-11-11.md) — ~19 giờ không có Codex; dev chỉ bằng Opus + Fable, L2 = Fable thay Astra
