@@ -29,3 +29,13 @@ Review deployment readiness without triggering a deployment.
 Return `READY` only when every required check passed and all evidence is present. Otherwise return
 `NOT READY`, list each blocker with its source path, and state the smallest next action. Do not
 deploy, publish, merge, push, or trigger workflows from this command.
+
+## Learning Loop
+
+At the start of each run, load the active rules from `references/learned-rules.md` and apply them in
+addition to the base review criteria.
+
+After a run, propose any new rule supported by evidence in `references/learned-rules.md`. Tag its
+provenance as `INCIDENT`, `AUDIT`, or `FALSE-POS`, record it with `proposed` status, and include the
+relevant dates. Only a human may change a proposed rule to `active`; obsolete rules remain recorded
+with `tombstone` status.

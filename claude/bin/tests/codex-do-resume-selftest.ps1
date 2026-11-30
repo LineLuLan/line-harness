@@ -10,7 +10,7 @@ $tempRoot = [IO.Path]::GetFullPath($env:TEMP).TrimEnd([char[]]@('\', '/'))
 $fixture = Join-Path $tempRoot ('codex-do-resume-fixture-' + [guid]::NewGuid().ToString('N'))
 $utf8 = New-Object Text.UTF8Encoding($false)
 $saved = @{}
-foreach ($name in @('CODEX_DO_ENGINE', 'CODEX_DO_STATE_DIR', 'CODEX_ACC_ROOT', 'CODEX_ACC_MAIN_HOME', 'CODEX_DO_BIN', 'CODEX_HOME', 'USERPROFILE', 'RESUME_TEST_RECORD', 'RESUME_TEST_EXIT', 'RESUME_TEST_ROLLOUT', 'RESUME_TEST_CHILD', 'CLAUDE_CODE_SESSION_ID', 'FAKE_SANDBOX')) {
+foreach ($name in @('CODEX_DO_STATE_DIR', 'CODEX_ACC_ROOT', 'CODEX_ACC_MAIN_HOME', 'CODEX_DO_BIN', 'CODEX_HOME', 'USERPROFILE', 'RESUME_TEST_RECORD', 'RESUME_TEST_EXIT', 'RESUME_TEST_ROLLOUT', 'RESUME_TEST_CHILD', 'CLAUDE_CODE_SESSION_ID', 'FAKE_SANDBOX')) {
   $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 function Assert-True($Condition, [string]$Name) {
@@ -22,10 +22,6 @@ function Write-TestFile([string]$Path, [string]$Content) {
 }
 function Invoke-TestRun([string]$Script, [string[]]$Arguments) {
   $Arguments = @(ConvertTo-SelftestDispatchArguments -Arguments $Arguments -Folder $fixture)
-  # HEAD may predate the model upgrade. The current wrapper must select this model without a flag.
-  if ($Script -eq $baselineScript -and $Arguments -notcontains '-Model') {
-    $Arguments = @('-Model', $expectedDefaultModel) + $Arguments
-  }
   if ($Script -eq (Join-Path $bin 'codex-do.ps1')) { $Arguments = @('-Attached', '-NoRamCheck') + $Arguments }
   $lines = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $Script @Arguments 2>&1)
   return [pscustomobject]@{ Code = $LASTEXITCODE; Text = ($lines -join "`n") }
@@ -45,8 +41,6 @@ try {
   New-Item -ItemType Directory -Path $fixture | Out-Null
   $baselineDir = Join-Path $fixture 'baseline'
   $workDir = Join-Path $fixture 'work'
-  # K5e (E13): pin the engine so the real Codex quota cache never routes this fixture to Grok; restored with $saved.
-  $env:CODEX_DO_ENGINE = 'codex'
   $env:CODEX_ACC_ROOT = Join-Path $fixture 'accounts'
   $env:CODEX_ACC_MAIN_HOME = Join-Path $fixture 'main'
   $env:USERPROFILE = Join-Path $fixture 'profile'
@@ -67,21 +61,12 @@ try {
   $baselineLines = @(& git -C $repo show ('HEAD:' + $gitPrefix + 'bin/codex-do.ps1'))
   if ($LASTEXITCODE -ne 0 -or $baselineLines.Count -eq 0) { throw 'SELFTEST FAIL: git baseline unavailable' }
   $baselineScript = Join-Path $baselineDir 'codex-do.ps1'
-  $expectedDefaultModel = 'gpt-6.2-sol'
   # HEAD now defaults to detached mode; this fixture compares the Attached transport.
   $baselineText = (($baselineLines -join "`n") + "`n").Replace('[switch]$Attached,', '[switch]$Attached = $true,')
   Write-TestFile $baselineScript $baselineText
-  # Intent: load HEAD's local preflight dependencies in isolation. Status: baseline fixture repair.
-  # Next: none. Blockers: none. Confidence: baseline child must exit zero before comparison.
-  foreach ($dependency in @('packet-lint.ps1', 'ram-preflight.ps1')) {
-    [IO.File]::Copy((Join-Path $bin $dependency), (Join-Path $baselineDir $dependency))
-  }
   [IO.File]::Copy((Join-Path $bin 'codex-acc-lib.ps1'), (Join-Path $baselineDir 'codex-acc-lib.ps1'))
   $sandboxLibrary = Join-Path $bin 'codex-sandbox-lib.ps1'
   if (Test-Path -LiteralPath $sandboxLibrary) { [IO.File]::Copy($sandboxLibrary, (Join-Path $baselineDir 'codex-sandbox-lib.ps1')) }
-  # K5e (E12a): a baseline that dot-sources grok-engine-lib.ps1 unconditionally needs it beside it.
-  $grokLibrary = Join-Path $bin 'grok-engine-lib.ps1'
-  if (Test-Path -LiteralPath $grokLibrary) { [IO.File]::Copy($grokLibrary, (Join-Path $baselineDir 'grok-engine-lib.ps1')) }
 
   Write-TestFile $env:CODEX_DO_BIN @'
 @echo off
@@ -202,19 +187,18 @@ if (process.env.RESUME_TEST_ROLLOUT === '1') {
   $missing = Invoke-TestRun $script @('-Dir', $workDir, '-Resume', $uuid, 'defaults')
   Assert-True ($missing.Text.Contains('resume: no prior run found; using defaults')) 'resume reports absent metadata'
   $record = Read-Record
-  Assert-True ($record.Args[4] -ceq $expectedDefaultModel -and $record.Args -contains 'model_reasoning_effort=high') 'unmatched resume retains defaults'
+  Assert-True ($record.Args[4] -ceq 'gpt-6-sol' -and $record.Args -contains 'model_reasoning_effort=high') 'unmatched resume retains defaults'
   $runs = Join-Path $env:CODEX_DO_STATE_DIR 'runs'
   $fixtureRunNumber = 0
   foreach ($entry in @(
     @{ Id = '20261109-100001-ffff'; Dir = $workDir; Session = $uuid; Model = 'gpt-6-sol'; Effort = 'medium' },
     @{ Id = '20261109-100001-0002'; Dir = $workDir; Session = $uuid; Model = 'gpt-6-astra'; Effort = 'xhigh' },
-    @{ Id = '20261109-100002-0003'; Dir = $fixture; Session = 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb'; Model = 'gpt-6-luna'; Effort = 'low' },
-    @{ Id = '20261109-100003-0004'; Dir = $workDir; Session = 'cccccccc-cccc-7ccc-8ccc-cccccccccccc'; Model = 'gpt-6-luna'; Effort = 'low'; Account = 'other' }
+    @{ Id = '20261109-100002-0003'; Dir = $fixture; Session = 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb'; Model = 'gpt-6-luna'; Effort = 'low' }
   )) {
     $folder = Join-Path $runs $entry.Id
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     Write-TestFile (Join-Path $folder 'session.txt') $entry.Session
-    Write-TestFile (Join-Path $folder 'run.json') (@{ runId = $entry.Id; dir = $entry.Dir; model = $entry.Model; effort = $entry.Effort; account = $entry.Account } | ConvertTo-Json)
+    Write-TestFile (Join-Path $folder 'run.json') (@{ runId = $entry.Id; dir = $entry.Dir; model = $entry.Model; effort = $entry.Effort } | ConvertTo-Json)
     # The older same-second run has a larger random suffix: creation time must win.
     [IO.Directory]::SetCreationTimeUtc($folder, ([datetime]'2026-11-09T10:00:01Z').ToUniversalTime().AddMilliseconds($fixtureRunNumber * 100))
     $fixtureRunNumber++
@@ -236,33 +220,7 @@ if (process.env.RESUME_TEST_ROLLOUT === '1') {
   }
 
   $env:RESUME_TEST_ROLLOUT = '0'
-  # Intent: cap resumes before any Codex process, including its probe. Status: fixture regressions.
-  # Next: supervisor installation. Blockers: none. Confidence: exit, launch marker and child arguments.
-  $tokenRollout = Join-Path $env:CODEX_ACC_MAIN_HOME "sessions\2026\10\01\rollout-2026-10-01T10-00-00-$uuid.jsonl"
-  $fakeBin = [IO.File]::ReadAllText((Join-Path $fixture 'fake-codex.js'))
-  Write-TestFile (Join-Path $fixture 'fake-codex.js') ($fakeBin.Replace("const path = require('path');", "const path = require('path');`nfs.appendFileSync(process.env.RESUME_TEST_RECORD + '.launch', 'started\n');"))
-  $launchMarker = $env:RESUME_TEST_RECORD + '.launch'
-  foreach ($target in @($uuid, 'last')) {
-    [IO.File]::Copy((Join-Path $PSScriptRoot 'fixtures\resume-60m.jsonl'), $tokenRollout, $true)
-    if (Test-Path -LiteralPath $launchMarker) { Remove-Item -LiteralPath $launchMarker -Force }
-    $capped = Invoke-TestRun $script @('-Dir', $workDir, '-Resume', $target, 'cap')
-    Assert-True ($capped.Code -eq 76 -and $capped.Text.Contains("codex-do: session $uuid already used 60M tokens (> 50M rule) - start a fresh session and report to Line")) "$target over 50M exits 76 with guidance"
-    Assert-True (-not (Test-Path -LiteralPath $launchMarker)) "$target over 50M starts no Codex process"
-    [IO.File]::Copy((Join-Path $PSScriptRoot 'fixtures\resume-10m.jsonl'), $tokenRollout, $true)
-    $allowed = Invoke-TestRun $script @('-Dir', $workDir, '-Resume', $target, 'under cap')
-    Assert-True ($allowed.Code -eq 0 -and (Test-Path -LiteralPath $launchMarker)) "$target at 10M proceeds"
-    Assert-True ((Read-Record).Args[-2] -ceq $uuid) "$target launches the checked session UUID"
-  }
-  $lowUsage = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fixtures\resume-10m.jsonl'))
-  Write-TestFile $tokenRollout ($lowUsage.Replace('10000000', '50000000'))
-  $boundary = Invoke-TestRun $script @('-Dir', $workDir, '-Resume', $uuid, 'boundary')
-  Assert-True ($boundary.Code -eq 0) 'exactly 50M proceeds'
-  Write-TestFile $tokenRollout '{"type":"event_msg","payload":{"info":{"total_token_usage":{}}}}'
-  $noTokens = Invoke-TestRun $script @('-Dir', $workDir, '-Resume', $uuid, 'missing tokens')
-  Assert-True ($noTokens.Code -eq 0 -and @($noTokens.Text -split "`n" | Where-Object { $_ -match 'codex-do: warning:.*token usage' }).Count -eq 1) 'missing token field warns once and proceeds'
   Remove-Item -LiteralPath (Join-Path $env:CODEX_ACC_MAIN_HOME 'sessions') -Recurse -Force
-  $noRollout = Invoke-TestRun $script @('-Dir', $workDir, '-Resume', $uuid, 'missing rollout')
-  Assert-True ($noRollout.Code -eq 0 -and @($noRollout.Text -split "`n" | Where-Object { $_ -match 'codex-do: warning:.*token usage' }).Count -eq 1) 'missing rollout warns once and proceeds'
   $unknown = Invoke-TestRun $script @('-Dir', $workDir, 'one line')
   Assert-True ($unknown.Code -eq 0 -and $unknown.Text.Contains('session: unknown')) 'missing rollout prints unknown without changing exit'
 

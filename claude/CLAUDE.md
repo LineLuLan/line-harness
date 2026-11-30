@@ -32,7 +32,7 @@ Exit 76 from `codex-do.ps1` means the resume session already used more than 50M 
    - `-Resume <uuid|last>` only to continue the same packet (STOP blocker or review FAIL); at most 3 resumes, then a fresh session. New packets and reviewers always start fresh sessions.
    - Exit 73 = no sandbox available; exit 72 = the run hit a sandbox failure. Use `-NoSandboxFallback` for Critical work.
    - The worker writes only inside `-Dir`. Copies or installs outside it are the supervisor's step, after verification.
-   - `-Engine auto|codex|grok` (default auto: Grok when Codex weekly used >= 95%), `-SetEngine codex|grok|auto` (persistent manual switch), `-Undo <runId|last>` (reverts a Grok run byte-exact). Grok runs in an isolated worktree at effort xhigh with a "finish every criterion" rule (`--rules`); on Grok, `-Resume` continues the session on the engine that owns it, `-Sandbox read-only` brings nothing back, `-Attached` only waits (Grok always runs detached) and `-Account` is ignored. Exit 77 = conflict or bring-back error (nothing applied, worktree kept), 78 = setup error or a Grok `-Resume` whose earlier run is still running (a finished run's kept worktree is moved aside, never deleted).
+   - `-Engine auto|codex|grok` (`state/engine.txt` = `codex`: no automatic Grok; use `-Engine grok` only when Line asks for Grok in the current conversation, Line 2026-11-30), `-SetEngine codex|grok|auto` (persistent manual switch), `-Undo <runId|last>` (reverts a Grok run byte-exact). Grok runs in an isolated worktree at effort xhigh with a "finish every criterion" rule (`--rules`); on Grok, `-Resume` continues the session on the engine that owns it, `-Sandbox read-only` brings nothing back, `-Attached` only waits (Grok always runs detached) and `-Account` is ignored. Exit 77 = conflict or bring-back error (nothing applied, worktree kept), 78 = setup error or a Grok `-Resume` whose earlier run is still running (a finished run's kept worktree is moved aside, never deleted).
    - Always pass the repo ROOT as `-Dir`, never a subfolder: files a sandbox run creates are owned by `CodexSandboxOffline` and only carry the capability SID of the `-Dir` used then, so a later run with another `-Dir` gets EPERM on them (2026-11-15, hub/tests/v9.test.js). One worker per repo at a time (the Dir lock); parallelize across repos only.
 2. Long or open-ended tasks: `Agent(subagent_type: "codex:codex-rescue")` in background mode; poll `/codex:status <jobId>`; cancel only when `.job.updatedAt` is frozen 5+ minutes. Write Windows paths with forward slashes in plugin prompts.
 
@@ -48,13 +48,13 @@ Shell: long or multi-line commands go through the PowerShell tool or a script fi
 
 | Work | Model |
 | --- | --- |
-| Planning, packets, verdicts, ship, memory, Line-facing replies | Opus 5.5 high (session default) |
-| Layer-3 verification at Important and Critical, the Fable review subagent, the pre-dispatch packet read, hard root-cause, architecture | Fable 5.2 high (`/model claude-fable-5-2`). The Agent tool only takes the `fable` alias; on 2026-11-14 a `fable` subagent reported itself as `claude-fable-5-2` (model self-report), so Fable subagents already run 5.2 - re-check if the alias changes |
+| Planning, packets, verdicts, ship, memory, Line-facing replies, layer-3 verification at every tier, architecture | Opus 5.5 high (session default) |
+| The one Critical final review (after Astra PASS), a review after an Astra FAIL or UNKNOWN at Important, hard root-cause after an Opus attempt failed, or Line asks. The prompt carries `FABLE-OK: critical-final\|astra-fail\|root-cause\|line-asked`; `hooks/agent-route-guard.ps1` denies Fable without it, and denies Claude review/pre-read/design subagents without `CLAUDE-OK: <reason>`, while Codex weekly used < 85% (Line, 2026-11-22) | Fable 5.2 high subagent. The Agent tool only takes the `fable` alias; on 2026-11-14 a `fable` subagent reported itself as `claude-fable-5-2` (model self-report), so Fable subagents already run 5.2 - re-check if the alias changes |
 | Standard-A (1-2 files, runnable VALIDATE, single-branch logic, worked examples) | `gpt-6.2-sol` high |
 | Standard-B (3+ files, long command chains, repo discovery, vague VALIDATE, prior Sol STOP/FAIL), Important, Critical | `gpt-6.2-astra` high |
-| Exploration | `gpt-6.2-sol` high to search, then `gpt-6.2-astra` xhigh for synthesis (web or X: Claude Explore subagent or Grok). gpt-6-luna is no longer a worker (2026-11-20) |
+| Exploration | `gpt-6.2-sol` high to search, then `gpt-6.2-astra` xhigh for synthesis (web or X: Claude Explore subagent; Grok only when Line asks). gpt-6-luna is no longer a worker (2026-11-20) |
 | Fallback after a failed high attempt | `gpt-6.2-astra` xhigh, one attempt, then replan |
-| Codex used >= 95% (auto) | `grok-4.7-build-fast` xhigh via `codex-do.ps1` (auto; `-Engine grok` forces it; Critical stays Opus subagent) |
+| Codex used >= 95% | Switch to the least-used Codex account under 95% (`codex-acc.ps1 use`). All accounts >= 95%: Opus subagent workers, layer 2 = Fable subagent, tell Line. Grok (`grok-4.7-build-fast` xhigh, `codex-do.ps1 -Engine grok`) only when Line asks for it (Line, 2026-11-30) |
 
 Benchmark 2026-11-20: gpt-6.2-astra replaced gpt-6-astra, gpt-6.2-sol replaced gpt-6-sol (see harness-reference).
 
@@ -68,16 +68,25 @@ Pace = used % / % of the window elapsed. Check pace at session start and before 
 | Codex quota | Route |
 | --- | --- |
 | Pace <= 1.0 and used < 70% | Normal routing table. |
-| Pace > 1.0 to 1.3, used 70-84% | Standard-B with <= 3 files and a runnable VALIDATE goes to `gpt-6.2-sol` high. No Codex exploration (Claude Explore subagent). Layer 2 = Fable subagent. |
+| Pace > 1.0 to 1.3, used 70-84% | Standard-B with <= 3 files and a runnable VALIDATE goes to `gpt-6.2-sol` high. No Codex exploration (Claude Explore subagent). Layer 2 stays `gpt-6.2-astra`. |
 | Pace > 1.3 or used 85-94% | Codex for Important/Critical. Standard work goes to an Opus subagent with the same packet (if Claude is stressed too, see below). No resumes. |
-| Used >= 95% | No Codex. Grok worker via codex-do (auto at used >= 95%): Standard, Important and Exploration; Critical worker = Opus subagent; layer 2 = Grok review (codex-review.ps1 auto) + Fable subagent; ledger `worker=grok-4.7-build-fast`. |
+| Used >= 95% | First switch to the least-used Codex account under 95% and keep normal routing. All accounts >= 95%: no Codex; Opus subagent workers; layer 2 = Fable subagent; tell Line. No automatic Grok: Grok workers and Grok reviews (`-Engine grok`) only when Line asks; then ledger `worker=grok-4.7-build-fast`. |
 
-- Claude 7-day pace > 1.2 or used >= 70%: no Opus subagent workers (except the Critical worker when Codex used >= 95%); layer 2 = Astra (Fable subagent when Codex used >= 95%); Fable otherwise only for Critical layer 3; supervisor edits <= 20 lines.
+- Claude 7-day pace > 1.2 or used >= 70%: no Opus subagent workers (except the Critical worker when Codex used >= 95%); layer 2 = Astra (Fable subagent when Codex used >= 95%); Fable otherwise only for the Critical final review; supervisor edits <= 20 lines.
 - Both sides stressed (Claude rule above active and Codex not >= 95%): Standard-A and Standard-B go to `gpt-6.2-sol` high and are never deferred (Line, 2026-11-15).
-- Codex used >= 95% while the Claude rule is active: Grok workers continue; layer 2 = Fable subagent; report to Line.
+- All Codex accounts >= 95% while the Claude rule is active: stop dispatching and ask Line (Opus workers, or Grok if Line asks).
 - Claude 5-hour used >= 80%: finish the current check, update the handoff, pause Claude work until the window resets.
 - Codex desktop and CLI sessions count against the budget. One session over 50M tokens: stop and report to Line.
 <!-- ontology:quota:end -->
+
+## Bao Codex mode
+
+Line turns it on with a prompt that starts with "Bào Codex" and off with "tắt bào codex" (`hooks/bao-codex-mode.ps1`; it lasts 24 hours, a repeat refreshes it). Goal: use up the Codex quota while Claude only steers. While the hook says ON, these rules override Model Routing, Route by quota pace, and the 20-line supervisor self-edit limit (Line, 2026-11-30):
+- Workers: every task over about 5 changed lines (code, tests, docs, config) goes to `codex-do.ps1 -Engine codex` with `gpt-6.2-astra` high at every tier; one xhigh retry after a fail. Exploration, reading-heavy lookups and first-pass root cause go to `codex-do.ps1 -Sandbox read-only` (Astra high), not to Claude subagents.
+- Reviews: layer 2 = `codex-review.ps1` (Astra) at every tier, Standard included; Astra pre-read for Standard-B too. No Claude review or explore subagents; Fable only for the Critical final review.
+- Parallel: one worker per repo, on every repo with ready work; split large tasks into slices with disjoint files and queue them. With no task from Line, propose backlog items (newest handoff) and run the ones Line approves.
+- Quota, never credits: before each dispatch run `codex-acc.ps1 list` (a reset time in the past means 0%). Active account >= 95% weekly used: `codex-acc.ps1 use <least-used account under 95%>`. All accounts >= 95%: stop dispatching and tell Line.
+- Opus still writes plans and packets, does layer 3, and talks to Line.
 
 ## Paid API Budget
 
@@ -92,18 +101,20 @@ The implementer never grades itself. Layers: (1) deterministic gates, (2) fresh-
 | --- | --- |
 | Skip (under ~20 lines of config, typo, docs) | 3 |
 | Standard-A / Standard-B | 1 + 3 (`codex-review.ps1 -SkipModel`); layer 2 optional over ~150 lines, logged |
-| Important (multi-file, API contract, shared module) | 1 + 2 (`gpt-6.2-astra`, mandatory) + a Fable subagent + 3 |
-| Critical (security, payment, auth, migration) | Important + Line approves in writing |
+| Important (multi-file, API contract, shared module) | 1 + 2 (`gpt-6.2-astra`, mandatory; a Fable subagent only if Astra is FAIL or UNKNOWN) + 3 |
+| Critical (security, payment, auth, migration) | 1 + 2 (`gpt-6.2-astra` for the design, the code and every re-review; one Fable subagent on the final diff after Astra PASS) + 3 + Line approves in writing |
 <!-- ontology:review-tiers:end -->
 
-Important packets get a pre-dispatch read by a Fable subagent (packet only, about 5 minutes). Every Fable step uses Fable 5.2.
+Important packets get a pre-dispatch read by `gpt-6.2-astra` read-only (`codex-do.ps1 -Sandbox read-only -Model gpt-6.2-astra`, packet only); Critical packets too (Line, 2026-11-22: Fable runs once per Critical slice, on the final diff). Every Fable step uses Fable 5.2 (Line, 2026-11-22: move review load from Claude to Codex).
 
 On FAIL the worker fixes and a NEW reviewer session runs. After 2 FAILs at Important/Critical (3 at Standard) stop, report to Line, and redesign. After every delegated task append one line to `~/.claude/state/review-ledger.log` with `bin/ledger-add.ps1`: `date|tier|layer2 yes/no|L1|L2|L3|note|worker=<model>|type=<ui|collector|review|research|docs|config|other>|fail_rounds=<int>|findings=L1:<n>,L2:<n>,L3:<n>`. Old 7-field lines stay valid.
 Record every Fable layer-2 finding and every layer-3 defect with bin/finding-add.ps1 (codex-review records its own).
 
 ## Working Rules
 
-- Context (Line, 2026-11-15): keep working; compaction handles long sessions. Never ask Line to `/clear` or start a fresh session. At 85%+ update the newest handoff file silently and continue (`context-guard.ps1`).
+- Compaction (Line, 2026-11-22): auto-compact window 400k tokens (40% of 1M) per model in `modelSettings` (default for 1M models was ~967k); idle compaction stays on (after ~1 h idle above 200k). After a large task, update the handoff and end the final reply with a line that holds only `[auto-compact]`: the mod `~/.claude/mods/auto-compact` (loaded by `CLAUDE_CODE_PLUGIN_DIRS` in settings.json `env`) then compacts the session between turns (verified 2026-11-22 22:03). Never ask Line to type `/compact` or `/clear`.
+- Context (Line, 2026-11-15): keep working; compaction handles long sessions. Never ask Line to `/clear` or start a fresh session. At about 80% of the auto-compact point (32% with the 400k window) update the newest handoff file silently; a PreCompact hook keeps the task state in the summary.
+- Claude budget (Line, 2026-11-22): Claude subagents only for review, root-cause and short lookups; implementation and reading-heavy repo exploration go through `codex-do.ps1` (exploration: `gpt-6.2-sol` with `-Sandbox read-only`). Close a session once its large task is done; keep at most two heavy sessions open at a time.
 - Liveness: measure heartbeats, not wall clocks. A background run whose output has not changed for 5+ minutes while its process lives is a zombie: stop it by exact PID, salvage partial results first. Every packet carries STOP RULES.
 - Output diet: tail long output, never paste full logs, read files by line range when the target is known.
 - Evidence labels: every claim about Line's machine says "đã kiểm tra trên máy" (ran it here), "theo một nguồn, chưa kiểm" (one source), or "tôi đoán" (inference). Web research findings carry one of: read (opened the source), cited (a source quotes it), located (seen in a listing only), contradicted, not found.

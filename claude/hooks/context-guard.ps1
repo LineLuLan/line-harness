@@ -1,5 +1,5 @@
 # UserPromptSubmit hook: surface the statusline's context usage to Claude.
-# Intent: checkpoint before compaction. Status: fixture-covered. Next: supervisor wiring.
+# Intent: checkpoint before configured auto-compaction. Status: fixture-covered. Next: none.
 # Blockers: none. Confidence: high; unreadable or stale cache stays silent.
 
 try {
@@ -23,10 +23,37 @@ try {
     if (($now - [double]$cache['ts']) -gt 900) { exit 0 }
     # Floor, not [int]: [int] rounds 59.6 up to 60 and would fire one step early.
     $pct = [int][math]::Floor([double]$cache['pct'])
-    # 2026-11-15 (Line): compaction handles long sessions; never nag Line about /clear or a fresh session.
-    # Silent below 85%. At 85%+ keep the handoff file current (write or update it yourself) and keep working.
-    if ($pct -lt 85) { exit 0 }
-    $reminder = "[CONTEXT $pct%] Update the newest .handoff file now (silently, no question to Line), then continue the task. Do not ask Line to /clear; compaction handles context."
+    $fullWindow = 1000000
+    $compactWindow = $null
+    $settingsPath = $env:CONTEXT_GUARD_SETTINGS
+    if (-not $settingsPath) {
+        $settingsPath = [IO.Path]::Combine($env:USERPROFILE, '.claude', 'settings.json')
+    }
+    if ([IO.File]::Exists($settingsPath)) {
+        try {
+            $settings = $json.DeserializeObject([IO.File]::ReadAllText($settingsPath))
+            $entries = @($settings)
+            if ($settings['modelSettings'] -is [Collections.IDictionary]) {
+                $entries += @($settings['modelSettings'].get_Values())
+            }
+            foreach ($entry in $entries) {
+                if ($entry -isnot [Collections.IDictionary]) { continue }
+                $tokens = 0L
+                if ([long]::TryParse([string]$entry['autoCompactWindow'], [ref]$tokens) -and $tokens -gt 0 -and
+                    ($null -eq $compactWindow -or $tokens -lt $compactWindow)) { $compactWindow = $tokens }
+            }
+        }
+        catch { } # An unreadable settings file uses the full-window fallback.
+    }
+    if ($null -eq $compactWindow) { $compactWindow = $fullWindow }
+    $compactPct = 100 * [decimal]$compactWindow / $fullWindow
+    $threshold = [math]::Floor(0.8d * $compactPct)
+    $override = 0
+    if ([int]::TryParse($env:CONTEXT_GUARD_PCT, [ref]$override) -and $override -ge 1 -and $override -le 99) {
+        $threshold = $override
+    }
+    if ($pct -lt $threshold) { exit 0 }
+    $reminder = "[CONTEXT $pct% - compaction at about $compactPct%] Update the newest .handoff file now (silently, no question to Line), then continue. After a large task finishes, also write the handoff before replying."
     [Console]::Out.WriteLine($reminder)
 }
 catch {}

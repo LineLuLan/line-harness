@@ -12,7 +12,7 @@ const q = require('../server/queries');
 const SOL = 'gpt-6.2-sol high', ASTRA = 'gpt-6.2-astra high', ASTRA_NR = 'gpt-6.2-astra high (no resumes)';
 const LUNA = 'gpt-6.2-sol high then gpt-6.2-astra xhigh', SB_COND = 'gpt-6.2-sol high if <=3 files and runnable VALIDATE, else gpt-6.2-astra high';
 const OPUS = 'Opus subagent', EXPLORE = 'Claude Explore subagent', FABLE = 'Fable subagent', L2_ASTRA = 'gpt-6.2-astra';
-const L3I_K0 = 'Fable 5.2 high via /model claude-fable-5-2', L3I_K1 = 'Opus supervisor (Fable only for Critical)', L3C = 'Fable 5.2 high via /model claude-fable-5-2';
+const L3I_K0 = 'Opus supervisor (Fable only for the Critical final review)', L3I_K1 = 'Opus supervisor (Fable only for Critical)', L3C = 'Opus supervisor; one Fable 5.2 subagent reviews the final diff after Astra PASS';
 const WORK = ['Standard-A', 'Standard-B', 'Important/Critical worker', 'Exploration', 'Layer-2 review', 'Layer-3 Important', 'Layer-3 Critical'];
 const GROK = 'grok-4.7-build-fast xhigh (codex-do auto)', GROK_IMP = 'grok-4.7-build-fast xhigh; Critical: Opus subagent';
 
@@ -24,7 +24,7 @@ const models = a => a.rows.map(r => r.model);
 
 const MATRIX = {
   'K0 C0': [SOL, ASTRA, ASTRA, LUNA, L2_ASTRA, L3I_K0, L3C],
-  'K0 C1': [SOL, SB_COND, ASTRA, EXPLORE, FABLE, L3I_K0, L3C],
+  'K0 C1': [SOL, SB_COND, ASTRA, EXPLORE, L2_ASTRA, L3I_K0, L3C],
   'K0 C2': [OPUS, OPUS, ASTRA_NR, EXPLORE, FABLE, L3I_K0, L3C],
   'K0 C3': [GROK, GROK, GROK_IMP, GROK, FABLE, L3I_K0, L3C],
   'K1 C0': [SOL, ASTRA, ASTRA, LUNA, L2_ASTRA, L3I_K1, L3C],

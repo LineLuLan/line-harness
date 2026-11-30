@@ -198,6 +198,18 @@ The configs were captured on a machine whose user folder is `C:\Users\ADMIN`. Wi
 
 The status line's Grok row reads `~/.grok/auth.json` (Grok CLI login) and shows the weekly quota; without a login it shows "not logged in".
 
+## Refresh this backup
+
+Preview changes from the live Claude harness, then apply them from the repository root.
+
+```powershell
+.\sync.ps1 -DryRun
+.\sync.ps1
+```
+
+The replacements file stays outside the repository and supplies the local redaction rules.
+Sync stops before writing with exit code 2 for an unredacted e-mail, 3 for any detected secret, or 4 for a missing replacements file.
+
 ## What is not in this repository
 
 Credentials (`auth.json`, `.credentials.json`, `.env`), API tokens, conversation transcripts, session logs, and caches. All files were scanned for secrets before publication. The one live token found (a GitHub token in an MCP header) was replaced with `${GITHUB_PAT_TOKEN}`.

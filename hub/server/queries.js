@@ -700,12 +700,12 @@ const RM = { sol: 'gpt-6.2-sol high', astra: 'gpt-6.2-astra high', astraNr: 'gpt
   grokImp: 'grok-4.7-build-fast xhigh; Critical: Opus subagent' };
 // Rows 0-4 (Standard-A .. Layer-2) per Claude level and Codex level; every cell has a row set (C3 = Grok, K5f 2026-11-18).
 const DEFAULT_MATRIX = {
-  K0: { C0: [RM.sol, RM.astra, RM.astra, RM.luna, RM.l2astra], C1: [RM.sol, RM.sbCond, RM.astra, RM.explore, RM.fable],
+  K0: { C0: [RM.sol, RM.astra, RM.astra, RM.luna, RM.l2astra], C1: [RM.sol, RM.sbCond, RM.astra, RM.explore, RM.l2astra],
     C2: [RM.opus, RM.opus, RM.astraNr, RM.explore, RM.fable], C3: [RM.grok, RM.grok, RM.grokImp, RM.grok, RM.fable] },
   K1: { C0: [RM.sol, RM.astra, RM.astra, RM.luna, RM.l2astra], C1: [RM.sol, RM.sbCond, RM.astra, RM.explore, RM.l2astra],
     C2: [RM.sol, RM.sol, RM.astraNr, RM.explore, RM.l2astra], C3: [RM.grok, RM.grok, RM.grokImp, RM.grok, RM.fable] }
 };
-const DEFAULT_LAYER3 = { K0: 'Fable 5.2 high via /model claude-fable-5-2', K1: 'Opus supervisor (Fable only for Critical)', critical: 'Fable 5.2 high via /model claude-fable-5-2' };
+const DEFAULT_LAYER3 = { K0: 'Opus supervisor (Fable only for the Critical final review)', K1: 'Opus supervisor (Fable only for Critical)', critical: 'Opus supervisor; one Fable 5.2 subagent reviews the final diff after Astra PASS' };
 const DEFAULT_ALERTS = { quotaPace: 1.3, quotaUsed: 85, handoffUsed: 80, commitPct: 90, diskFreePct: 10, folderDays: 14, cleanDrop: 15, cleanMinTasks: 3,
   vhdxGB: 80, staleSecs: 600, threadTokens: 50e6, threadActiveHours: 48 };
 

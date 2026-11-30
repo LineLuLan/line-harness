@@ -121,11 +121,11 @@ try {
       New-Item -ItemType Directory -Path (Get-CodexAccRoot) -Force | Out-Null
       New-Item -ItemType Directory -Path $accountHome | Out-Null
       Sync-CodexAccountConfig -AccountHome $accountHome
-      foreach ($folder in @('.sandbox', '.sandbox-bin')) {
-        $source = Join-Path (Get-CodexMainHome) $folder
-        if (Test-Path -LiteralPath $source -PathType Container) { Copy-CodexSandbox -Source $source -Destination (Join-Path $accountHome $folder) }
-      }
-      foreach ($folder in @('skills', 'rules')) {
+      $source = Join-Path (Get-CodexMainHome) '.sandbox-bin'
+      if (Test-Path -LiteralPath $source -PathType Container) { Copy-CodexSandbox -Source $source -Destination (Join-Path $accountHome '.sandbox-bin') }
+      # Sandbox state is shared, never copied: every home must hold the same CodexSandbox* passwords,
+      # or one home's re-provisioning makes the other ask for elevated setup again (2026-11-23).
+      foreach ($folder in @('.sandbox', '.sandbox-secrets', 'skills', 'rules')) {
         $source = Join-Path (Get-CodexMainHome) $folder
         if (Test-Path -LiteralPath $source -PathType Container) { New-Item -ItemType Junction -Path (Join-Path $accountHome $folder) -Target $source | Out-Null }
       }

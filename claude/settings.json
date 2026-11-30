@@ -1,4 +1,7 @@
 {
+  "env": {
+    "CLAUDE_CODE_PLUGIN_DIRS": "C:\\Users\\ADMIN\\.claude\\mods\\auto-compact"
+  },
   "permissions": {
     "allow": [
       "Bash(git status:*)",
@@ -82,6 +85,7 @@
     ],
     "defaultMode": "auto"
   },
+  "model": "opus",
   "skillOverrides": {
     "ai-cost-per-order": "off",
     "ai-research-lead": "off",
@@ -170,6 +174,16 @@
           {
             "type": "command",
             "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\ADMIN\\.claude\\hooks\\edit-delegation-guard.ps1\" -Mode check",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\ADMIN\\.claude\\hooks\\agent-route-guard.ps1\"",
             "timeout": 10
           }
         ]
@@ -268,6 +282,11 @@
           },
           {
             "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\ADMIN\\.claude\\hooks\\bao-codex-mode.ps1\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
             "command": "node \"C:\\Users\\ADMIN\\.claude\\hooks\\inel-event.js\"",
             "timeout": 10,
             "async": true
@@ -328,6 +347,18 @@
           }
         ]
       }
+    ],
+    "PreCompact": [
+      {
+        "matcher": "auto|manual",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\ADMIN\\.claude\\hooks\\precompact-handoff.ps1\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   },
   "statusLine": {
@@ -337,7 +368,8 @@
   },
   "enabledPlugins": {
     "codex@openai-codex": true,
-    "eli5@claude-community": false
+    "eli5@claude-community": false,
+    "rust-analyzer-lsp@claude-plugins-official": true
   },
   "extraKnownMarketplaces": {
     "openai-codex": {
@@ -354,6 +386,16 @@
     }
   },
   "effortLevel": "high",
+  "modelSettings": {
+    "claude-fable-5-2": {
+      "effortLevel": "high",
+      "autoCompactWindow": 400000
+    },
+    "claude-opus-5-5": {
+      "effortLevel": "high",
+      "autoCompactWindow": 400000
+    }
+  },
   "theme": "dark-daltonized",
   "switchModelsOnFlag": false,
   "agentPushNotifEnabled": true,

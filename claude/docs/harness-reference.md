@@ -125,7 +125,8 @@ xhigh policy - use `gpt-6.2-astra` xhigh ONLY for: (1) extremely dangerous work 
 | Task type | Model and effort | Dispatch |
 | --- | --- | --- |
 | Planning, packets, verdict reading, ship, memory, Line-facing replies | Opus 5.5 high (session default) | Inline, any size |
-| Layer-3 verification at Important/Critical, hard root-cause, architecture decisions | Fable 5.2 high via `/model` | Inline |
+| Layer-3 verification at every tier, architecture decisions | Opus 5.5 high (supervisor) | Inline |
+| The one Critical final review after Astra PASS, a review after an Astra FAIL/UNKNOWN at Important, hard root-cause after an Opus attempt failed (Line, 2026-11-22) | Fable 5.2 high subagent with `FABLE-OK: <reason>` | Agent tool |
 | Standard-A: one or two files, runnable VALIDATE, single-branch logic | `gpt-6.2-sol` high, priority | codex-do, foreground, 20-minute timeout |
 | Exploration tier 1 - locate, list, count, inventory, single-file reads, bulk mechanical edits | `gpt-6.2-sol` high, priority (`-Model gpt-6.2-sol`); gpt-6-luna is no longer a worker (2026-11-20) | Read-only sandbox where possible; signature-first reading (Read/Grep or line ranges), never whole files just to explore |
 | Exploration tier 2 - cross-module synthesis, conflicting evidence, root-cause hypotheses, or a tier-1 answer the supervisor could not confirm | `gpt-6.2-astra` xhigh, priority (`-Model gpt-6.2-astra -Effort xhigh`); web or X research: Claude Explore subagent or Grok | Same sandbox rules. Start at tier 1 unless the question is synthesis from the start |
@@ -173,7 +174,7 @@ Packet checklist (2026-11-12): `docs/packet-checklist.md` lists the 15 most freq
 ## Context Thresholds
 
 <!-- Intent: continue Line's work through compaction. Status: aligned. Next: install. Blockers: none. Confidence: 2026-11-15 rule. -->
-Keep working; compaction handles long sessions. At 85%+ update the newest handoff silently and continue. Never ask Line to `/clear` or start a fresh session. The `context-guard.ps1` prompt hook reads the statusline's context cache. Compaction rules: the `strategic-compact` skill.
+Keep working; compaction handles long sessions. At about 80% of the auto-compact point, update the newest handoff silently and continue. Never ask Line to `/clear` or start a fresh session. The `context-guard.ps1` prompt hook reads the statusline's context cache. Compaction rules: the `strategic-compact` skill.
 
 ## Timeout Doctrine
 
@@ -225,7 +226,9 @@ Otherwise do not ask. Clear bounded tasks proceed directly. Minor choices (namin
 | --- | --- | --- |
 | `codex-delegation-reminder.ps1` | none (unhooked 2026-11-12; file kept) | Was: re-inject the delegation rule every turn (fired 1,368 times in 30 days without effect) |
 | `edit-delegation-guard.ps1` | PreToolUse Edit/Write/MultiEdit (`-Mode check`), UserPromptSubmit (`-Mode reset`), SessionStart (`-Mode session`) | Non-blocking warning when one edit adds >50 lines or the 3rd+ distinct file is edited since Line's last prompt; state is one file per session, `state/edit-delegation/<session_id>.json` (reset deletes it; SessionStart prunes files older than 24 h); memory, `.handoff`, scratchpad paths and subagent calls (`agent_id` in the hook input) exempt; SessionStart prints one delegation line (2026-11-12) |
-| `context-guard.ps1` | UserPromptSubmit | Reads the statusline context cache; at 85%+ directs a silent handoff update and continued work through compaction; never asks Line to clear context |
+| `context-guard.ps1` | UserPromptSubmit | Reads the statusline context cache and reminds Claude to update the handoff at 80% of the smallest configured auto-compact window (32% of 1M with 400k). Defaults to 80% of 1M. `CONTEXT_GUARD_SETTINGS` selects the settings file and `CONTEXT_GUARD_PCT` overrides the reminder threshold (1-99). |
+| `precompact-handoff.ps1` | PreCompact (auto or manual) | Asks the summary to retain the task, next step, in-flight run IDs and paths, pending decisions, unpushed commits, session rules and the newest handoff path across the profile and project. |
+| `agent-route-guard.ps1` | PreToolUse (Agent) | Denies Fable subagents without `FABLE-OK: critical-final\|astra-fail\|root-cause\|line-asked`, and Claude review/pre-read/design subagents without `CLAUDE-OK: <reason>`, while Codex weekly used < 85% (env `AGENT_GUARD_CODEX_PCT`); prints the codex-review / codex-do read-only command instead; fails open on missing or stale quota data; logs every Agent call to `%TEMP%\ultrathink-status\agent-guard.log`. Self-test: `bin/tests/agent-route-guard-selftest.ps1` (K9, 2026-11-22). |
 | `track-tools.js` | PostToolUse | Feeds the UltraThink statusline |
 | `notify-sound.ps1` | Notification, Stop | Plays D:\04_Assets\dragon-studio-new-notification-3-398649.mp3 — 1x when waiting for Line, 3x when a task finishes (beep fallback if the file is missing) |
 

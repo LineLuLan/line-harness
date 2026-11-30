@@ -508,8 +508,8 @@
           2,
           3
         ],
-        "layer2": "gpt-6.2-astra (mandatory) + a Fable subagent",
-        "preRead": "Fable subagent reads the packet before dispatch"
+        "layer2": "gpt-6.2-astra (mandatory); a Fable subagent only if Astra is FAIL or UNKNOWN",
+        "preRead": "gpt-6.2-astra read-only reads the packet before dispatch"
       },
       {
         "id": "Critical",
@@ -519,8 +519,8 @@
           2,
           3
         ],
-        "layer2": "gpt-6.2-astra (mandatory) + a Fable 5.2 subagent",
-        "preRead": "Fable 5.2",
+        "layer2": "gpt-6.2-astra for the design, the code and every re-review; one Fable 5.2 subagent on the final diff after Astra PASS",
+        "preRead": "gpt-6.2-astra read-only",
         "approval": "Line approves in writing"
       },
       {
@@ -607,7 +607,7 @@
       {
         "id": "C1",
         "test": "pace > codexPace1 (to codexPace2) or used codexUsed1..codexUsed2-1",
-        "route": "Standard-B with <= 3 files and a runnable VALIDATE goes to `gpt-6.2-sol` high. No Codex exploration (Claude Explore subagent). Layer 2 = Fable subagent.",
+        "route": "Standard-B with <= 3 files and a runnable VALIDATE goes to `gpt-6.2-sol` high. No Codex exploration (Claude Explore subagent). Layer 2 stays `gpt-6.2-astra`.",
         "label": "Pace > {codexPace1} to {codexPace2}, used {codexUsed1}-{codexUsed2-1}%"
       },
       {
@@ -619,7 +619,8 @@
       {
         "id": "C3",
         "test": "used >= codexUsed3",
-        "route": "No Codex. Grok worker via codex-do (auto at used >= {codexUsed3}%): Standard, Important and Exploration; Critical worker = Opus subagent; layer 2 = Grok review (codex-review.ps1 auto) + Fable subagent; ledger `worker=grok-4.7-build-fast`.",
+        "route": "First switch to the least-used Codex account under {codexUsed3}% and keep normal routing. All accounts >= {codexUsed3}%: no Codex; Opus subagent workers; layer 2 = Fable subagent; tell Line. No automatic Grok: Grok workers and Grok reviews (`-Engine grok`) only when Line asks; then ledger `worker=grok-4.7-build-fast`.",
+        "source": "Line 2026-11-30",
         "label": "Used >= {codexUsed3}%"
       }
     ],
@@ -627,8 +628,8 @@
       {
         "id": "K1",
         "test": "Claude 7-day pace > claudePace or used >= claudeUsed",
-        "text": "No Opus subagent workers (except the Critical worker when Codex used >= codexUsed3); layer 2 = Astra (Fable subagent when Codex used >= codexUsed3); Fable otherwise only for Critical layer 3; supervisor edits <= 20 lines.",
-        "bullet": "Claude 7-day pace > {claudePace} or used >= {claudeUsed}%: no Opus subagent workers (except the Critical worker when Codex used >= {codexUsed3}%); layer 2 = Astra (Fable subagent when Codex used >= {codexUsed3}%); Fable otherwise only for Critical layer 3; supervisor edits <= 20 lines."
+        "text": "No Opus subagent workers (except the Critical worker when Codex used >= codexUsed3); layer 2 = Astra (Fable subagent when Codex used >= codexUsed3); Fable otherwise only for the Critical final review; supervisor edits <= 20 lines.",
+        "bullet": "Claude 7-day pace > {claudePace} or used >= {claudeUsed}%: no Opus subagent workers (except the Critical worker when Codex used >= {codexUsed3}%); layer 2 = Astra (Fable subagent when Codex used >= {codexUsed3}%); Fable otherwise only for the Critical final review; supervisor edits <= 20 lines."
       },
       {
         "id": "BOTH",
@@ -640,9 +641,9 @@
       {
         "id": "STOP",
         "test": "C3 and K1",
-        "text": "Grok workers continue; layer 2 = Fable subagent; report to Line.",
-        "source": "Line 2026-11-18",
-        "bullet": "Codex used >= {codexUsed3}% while the Claude rule is active: Grok workers continue; layer 2 = Fable subagent; report to Line."
+        "text": "Stop dispatching and ask Line (Opus workers, or Grok if Line asks).",
+        "source": "Line 2026-11-30",
+        "bullet": "All Codex accounts >= {codexUsed3}% while the Claude rule is active: stop dispatching and ask Line (Opus workers, or Grok if Line asks)."
       },
       {
         "id": "K5",
@@ -696,7 +697,7 @@
           "sbCond",
           "astra",
           "explore",
-          "fable"
+          "l2astra"
         ],
         "C2": [
           "opus",
@@ -745,9 +746,9 @@
       }
     },
     "layer3": {
-      "K0": "Fable 5.2 high via /model claude-fable-5-2",
+      "K0": "Opus supervisor (Fable only for the Critical final review)",
       "K1": "Opus supervisor (Fable only for Critical)",
-      "critical": "Fable 5.2 high via /model claude-fable-5-2"
+      "critical": "Opus supervisor; one Fable 5.2 subagent reviews the final diff after Astra PASS"
     },
     "stopText": "No new packets; report to Line",
     "fallback": "gpt-6.2-astra xhigh, one attempt, then replan. Never start at xhigh.",
@@ -839,7 +840,7 @@
     {
       "id": "ask-line-to-clear",
       "permission": "NEVER",
-      "note": "compaction handles context; at 85%+ update the handoff silently",
+      "note": "compaction handles context; update the handoff silently at about 80% of the auto-compact point",
       "source": "Line 2026-11-15"
     }
   ],
@@ -920,6 +921,18 @@
       },
       {
         "event": "UserPromptSubmit",
+        "script": "bao-codex-mode.ps1"
+      },
+      {
+        "event": "PreCompact",
+        "matcher": "auto|manual",
+        "script": "precompact-handoff.ps1",
+        "enforces": [
+          "context-silent"
+        ]
+      },
+      {
+        "event": "UserPromptSubmit",
         "script": "inel-event.js"
       },
       {
@@ -937,6 +950,14 @@
       {
         "event": "SessionStart",
         "script": "collect.js"
+      },
+      {
+        "event": "PreToolUse",
+        "matcher": "Agent",
+        "script": "agent-route-guard.ps1",
+        "enforces": [
+          "claude-subagent-budget"
+        ]
       }
     ],
     "codex": [
@@ -1020,14 +1041,15 @@
     },
     {
       "id": "context-silent",
-      "text": "Silent below 85% context; at 85%+ update the handoff and keep working.",
+      "text": "Update the handoff silently at about 80% of the auto-compact point and keep working. Preserve the task state in the compaction summary.",
       "values": {
-        "silentBelowPct": 85
+        "pctOfAutoCompactPoint": 80
       },
-      "date": "2026-11-15",
+      "date": "2026-11-22",
       "enforcement": "HOOK",
       "enforcedBy": [
-        "context-guard.ps1"
+        "context-guard.ps1",
+        "precompact-handoff.ps1"
       ]
     },
     {
@@ -1051,6 +1073,14 @@
       "text": "codegraph is removed; use Grep and line-range Read for code.",
       "date": "2026-11-15",
       "enforcement": "PROSE"
+    },
+    {
+      "id": "claude-subagent-budget",
+      "text": "Fable subagents only with FABLE-OK: critical-final|astra-fail|root-cause|line-asked; Claude review, pre-read and design subagents only with CLAUDE-OK: <reason>; both open when Codex weekly used >= 85% or quota data is missing (Line, 2026-11-22).",
+      "enforcement": "HOOK",
+      "enforcedBy": [
+        "agent-route-guard.ps1"
+      ]
     }
   ],
   "staleValues": [
@@ -1086,11 +1116,11 @@
     ],
     [
       "Important (multi-file, API contract, shared module)",
-      "1 + 2 (`gpt-6.2-astra`, mandatory) + a Fable subagent + 3"
+      "1 + 2 (`gpt-6.2-astra`, mandatory; a Fable subagent only if Astra is FAIL or UNKNOWN) + 3"
     ],
     [
       "Critical (security, payment, auth, migration)",
-      "Important + Line approves in writing"
+      "1 + 2 (`gpt-6.2-astra` for the design, the code and every re-review; one Fable subagent on the final diff after Astra PASS) + 3 + Line approves in writing"
     ]
   ]
 }

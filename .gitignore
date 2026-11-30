@@ -9,3 +9,5 @@ node_modules/
 
 claude/skills/synced/
 .handoff/
+Microsoft/
+.tmp-sync-test/

@@ -191,13 +191,26 @@ function codexAutoGrok(cache, threshold, nowMs = Date.now()) {
 // Status: K5e (E10). Next: host render. Blockers: none. Confidence: statusline-engine tests.
 function engineSuffix(engineText, cache, threshold, nowMs = Date.now()) {
   const mode = typeof engineText === 'string' ? engineText.trim().toLowerCase() : '';
-  if (mode === 'codex' || mode === 'grok') return `${SEP}${mode === 'grok' ? AMBER : SLATE}engine: ${mode} (manual)${RESET}`;
+  // Line 2026-11-30: codex is the normal engine, so it shows nothing; only grok is worth a label.
+  if (mode === 'codex') return '';
+  if (mode === 'grok') return `${SEP}${AMBER}engine: grok (manual)${RESET}`;
   return codexAutoGrok(cache, threshold, nowMs) ? `${SEP}${AMBER}engine: grok (auto)${RESET}` : '';
+}
+
+// Intent: show Bao Codex mode (hooks/bao-codex-mode.ps1 state) while it is on, with its end time.
+// Missing, bad or expired state = no suffix. Status: K12 follow-up (Line 2026-11-30). Confidence: selftest below.
+function baoSuffix(stateText, nowMs = Date.now()) {
+  try {
+    const exp = Date.parse(JSON.parse(stateText).expiresAt);
+    if (!Number.isFinite(exp) || exp <= nowMs) return '';
+    const d = new Date(exp), p = n => String(n).padStart(2, '0');
+    return `${SEP}${BOLD}${AMBER}🔥 overdrive${RESET} ${SLATE}→ ${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}/${p(d.getMonth() + 1)}${RESET}`;
+  } catch { return ''; }
 }
 
 if (require.main !== module) {
   PACE = { codexPace1: 1.0, codexPace2: 1.3 };
-  module.exports = { codexHome, summarizeRuns, weeklyPace, grokRow, codexCacheSuffix, codexAutoGrok, engineSuffix };
+  module.exports = { codexHome, summarizeRuns, weeklyPace, grokRow, codexCacheSuffix, codexAutoGrok, engineSuffix, baoSuffix };
   return;
 }
 PACE = paceThresholds();
@@ -561,12 +574,8 @@ if (claudeScopedWeekly) l2 += `${SEP}${SLATE}${claudeScopedWeekly.label} wk${RES
 
 // === Line 3: codex account + model + weekly (and 5h when the CLI writes it) ===
 let l3 = `  ${BOLD}${LAVENDER}⚡${RESET} ${PEACH}codex${CODEX_ACCOUNT ? ` [${CODEX_ACCOUNT}]` : ''}${RESET} ${CLOUD}${acc.codex || 'not logged in'}${RESET}`;
-if (cm.model) {
-  let m = `${cm.model}${cm.effort ? ' ' + cm.effort : ''}`;
-  if (cm.tier === 'priority') m += ' ⚡fast';
-  l3 += `${SEP}${SKY}${m}${RESET}`;
-}
-if (dispatches) l3 += `${SEP}${SAGE}-> ${dispatches}${RESET}`;
+// Line 2026-11-30: no model/effort text on this row, only the fast-tier icon.
+if (cm.tier === 'priority') l3 += ` ${SKY}⚡${RESET}`;
 if (codexUsage && (codexUsage.fiveH || codexUsage.weekly)) {
   // rollout data only updates while a Codex turn runs — dim when >30 min old
   const stale = codexUsage.dataTs && Date.now() - Date.parse(codexUsage.dataTs) > 30 * 60_000;
@@ -582,12 +591,21 @@ if (codexUsage && (codexUsage.fiveH || codexUsage.weekly)) {
   }
   l3 += stale ? `${DIM}${part}${RESET}` : part;
 }
+// Line 2026-11-30: dispatch count after the quota bars, with a nicer arrow.
+if (dispatches) {
+  l3 += `${SEP}${SAGE}➜ ${dispatches}${RESET}`;
+}
 // Intent: K5e criterion 5 - engine mode after the quota part; never throws, missing files = no suffix. Status: K5e. Next: host render. Blockers: none. Confidence: statusline-engine tests.
 try {
   const engineState = process.env.CODEX_DO_STATE_DIR || path.join(HOME, '.claude', 'state');
   let engineText = null;
   try { engineText = fs.readFileSync(path.join(engineState, 'engine.txt'), 'utf8'); } catch {}
   l3 += engineSuffix(engineText, codexUsage, Number.isFinite(PACE.codexUsed3) ? PACE.codexUsed3 : 95);
+} catch {}
+try {
+  let baoText = null;
+  try { baoText = fs.readFileSync(process.env.BAO_CODEX_STATE || path.join(HOME, '.claude', 'state', 'bao-codex.json'), 'utf8'); } catch {}
+  l3 += baoSuffix(baoText);
 } catch {}
 try {
   const stateDir = process.env.CODEX_DO_STATE_DIR || path.join(HOME, '.claude', 'state');

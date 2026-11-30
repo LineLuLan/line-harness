@@ -43,6 +43,15 @@ try {
     }
 
     $projectDirectory = Split-Path -Parent $tsconfigPath
+
+    # One typecheck per project at a time. Stacked full-project tsc runs used all RAM on 2026-11-24.
+    $projectPattern = [regex]::Escape($projectDirectory)
+    $runningTsc = Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match 'typescript[\\/]+bin[\\/]+tsc' -and $_.CommandLine -match $projectPattern }
+    if ($runningTsc) {
+        exit 0
+    }
+
     $stdoutPath = [System.IO.Path]::GetTempFileName()
     $stderrPath = [System.IO.Path]::GetTempFileName()
 
@@ -57,7 +66,8 @@ try {
 
         if (-not $process.WaitForExit(20000)) {
             try {
-                $process.Kill()
+                # Kill the whole tree: npx.cmd is only a wrapper, the node tsc child kept running.
+                & taskkill.exe /PID $process.Id /T /F *> $null
             }
             catch {
                 # Report-only hook: a failed cleanup must not block the tool call.

@@ -22,6 +22,7 @@
 - [RAM leak investigation](ram-leak-investigation.md) — ĐÓNG ÁN: zombie leak do driver AMD 780M 2023, fix = Adrenalin 26.7.1; còn: rollback OEM+Vanguard, hạ cap Docker
 - [learn skill](learn-skill.md) — skill `learn` (2026-08-27): HTML explainer 4 tầng, codegraph + context7 bắt buộc; CHƯA có trong KitsMap installer
 - [No Artifact delivery](no-artifact-delivery.md) — Line: KHÔNG BAO GIỜ deliver qua Claude Artifact; file HTML local + mở browser là sản phẩm cuối
+- **20/11/2026 MODEL UPGRADE**: Codex CLI 0.171.0; benchmark 4 task × 3 model (Fable chấm mù): gpt-6.2-astra thay gpt-6-astra (133 vs 130/160, nhanh hơn, ít token hơn), gpt-6.2-sol thay gpt-6-sol cho Standard-A (137/160 nhưng tốn ~2.3x token). ~/.codex/config.toml model = gpt-6.2-astra. Kết quả: D:\01_Workspaces\bench\RESULTS.md. Dòng dưới là lịch sử.
 - [Codex GPT-6 Astra](codex-gpt6-astra.md) — 28/9 chốt: Skip + Standard-A = `gpt-6-sol` high (mặc định); Standard-B + Important + Critical = `gpt-6-astra` high (-Model); xhigh khi fail; khám phá Luna max rồi Sol ultra; reviewer Astra; ledger có tier con, xét sau 20 dòng Standard-B
 - [BSOD streak 2026-09](bsod-streak-2026-09.md) — 7/9: BIOS M3CN50WW xong, codec Realtek cài lại (chờ reboot), Vanguard On-Demand bỏ qua theo Line; theo dõi crash mới sau 02:00 7/9
 - [Codex sandbox ACL corruption](codex-sandbox-acl-corruption.md) — 2 lỗi sandbox: (a) "apply deny-read ACLs" = deny_read_acl_state.json 0 byte sau BSOD → move file; (b) 28/9 "setup refresh had errors" = CLI 0.157 quét AppDataocalopenai vấp path pnpm 301 k� tự → dời runtimesa_node ra d:backups
@@ -36,6 +37,13 @@
 - [Codex hết quota 11/11](codex-quota-out-2026-11-11.md) — ~19 giờ không có Codex; dev chỉ bằng Opus + Fable, L2 = Fable thay Astra
 - [Harness reliability 12/10](harness-reliability-2026-10-12.md) — app Codex desktop khóa runtime -> sandbox từ chối mọi lệnh (đã tắt autostart + đóng app); task Scheduler bọc conhost --headless hết popup; hook chặn heredoc; preflight sandbox đang review
 - [RAM thấp không sao](feedback-ram-no-worry.md) — 14/11 Line: session luôn chạy; harness không bao giờ chặn/chờ/tắt vì RAM (gate chỉ cảnh báo)
-- [Line Hub style](feedback-line-hub-style.md) — giữ style v4 dày chi tiết + trang Models; Line chê v5 (tile, khung ALL CLEAR, padding)
-- [Harness ontology plan](harness-ontology-plan.md) — 15/11: codegraph đã gỡ; thứ tự R1 fix -> harness ontology (phải đo mạnh hơn) -> SkillEvaluator Tier 1 local
+- [Line Hub style](feedback-line-hub-style.md) — 15/11: giữ look v4 nhưng ÍT mà CHẤT; Overview vừa 1 màn hình; bỏ banner Do-this-now + bảng routing; quota = bar ngang
+- [Harness ontology plan](harness-ontology-plan.md) — 15/11: ontology live + Knowledge v2 (19 nhóm lỗi, findings.jsonl 717 fact, 7 bài học, packet-pitfalls + lint chặn); mục tiêu clean first pass 41% -> 65%
+- [Council review 15/11](council-review-2026-11-15.md) — 11-model review: synced/ untracked, Fable 5.2 everywhere, watcher/codex-hooks/daily-budget deleted, packet-scoped review + psparse; còn chờ Line: TwoHearts consent, commit guard, MCP pins
+- [Grok CLI](grok-cli.md) — 17/11: Grok Build 1.0.88 cài + login; statusline dòng grok thay openrouter (API billing, token không cache); `grok usage` chưa chạy ngoài TUI trên Windows
+- [claude-swap](claude-swap.md) — 18/11 cài cswap 1.1.0 đổi acc Claude không logout; token lưu base64 ở ~/.claude-swap-backup; switch đổi cho MỌI session đang chạy
+- [Effort mặc định](feedback-effort-levels.md) — 22/11 Line: Opus 5.5 = high, Fable 5.2 = high (xhigh không hơn); chỉ set qua modelSettings
+- [Fable budget](feedback-fable-budget.md) — 22/11 Line: Opus làm L3; Fable 1 lần cuối/Critical slice (+ Astra FAIL, root-cause); hook agent-route-guard chặn Fable + review Claude khi Codex < 85%
 - [Không nhắc /clear](feedback-no-clear-nag.md) — 15/11 Line: cứ làm tiếp, compact lo; từ 85% chỉ tự cập nhật handoff, không hỏi
+- [Bào Codex mode](bao-codex-mode.md) — 30/11: prompt "Bào Codex" bật 24h dồn việc cho Codex (hook + mục CLAUDE.md); "tắt bào codex" tắt; không bao giờ đốt credit
+- [Không tự qua Grok](feedback-no-auto-grok.md) — 30/11 Line: engine.txt = codex; Codex hết thì đổi acc, hết cả 3 thì Opus + báo Line; Grok chỉ khi Line yêu cầu
