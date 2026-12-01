@@ -117,6 +117,9 @@ function start(options = {}) {
       const page = url.pathname.slice(5);
       if (!Object.hasOwn(pages, page)) return json(res, 404, { error: 'page' });
       try {
+        const name = page === 'repo' ? url.searchParams.get('name') : null;
+        if (page === 'repo' && (!name || !/^[A-Za-z0-9._-]{1,100}$/.test(name) || name === '.' || name === '..'))
+          return json(res, 400, { error: 'name' }, head);
         const h = database();
         if (!h) return json(res, 503, { error: 'no-db', hint: 'npm run collect -- --full' });
         const r = range(Number(url.searchParams.get('days')));
@@ -124,6 +127,7 @@ function start(options = {}) {
         return json(res, 200, { range: { days: r.days, start: r.startDay, today: r.today }, collected, now: r.now,
           // models takes ?model= as a plain string; queries.js only compares it with keys found in the range.
           data: page === 'models' ? pages.models(h, r, url.searchParams.get('model'), compareTier(url.searchParams.get('tier')))
+            : page === 'repo' ? pages.repo(h, r, name)
             : page === 'system' || page === 'machine' ? { ...pages[page](h, r), alerts: recentAlerts(alertsFile) } : pages[page](h, r) }, head);
       } catch (error) {
         // A collector VACUUM or schema change can invalidate a long-lived reader; reopen on the next request.

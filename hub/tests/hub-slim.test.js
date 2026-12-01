@@ -292,7 +292,7 @@ test('slim HTTP: new endpoints and Machine alerts coexist with every legacy endp
   const server = start({ db, port: 0, systemDir: root });
   t.after(() => { server.stop(); fs.rmSync(root, { recursive: true, force: true }); });
   await new Promise(resolve => server.on('listening', resolve));
-  const get = page => new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port: server.address().port, path: `/api/${page}?days=14` }, res => {
+  const get = page => new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port: server.address().port, path: `/api/${page}?days=14${page === 'repo' ? '&name=inel' : ''}` }, res => {
     let body = ''; res.setEncoding('utf8'); res.on('data', x => { body += x; });
     res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(body) }));
   }).on('error', reject));

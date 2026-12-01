@@ -82,6 +82,8 @@ Legacy hashes redirect while keeping the selected range: `supervisor`, `workers`
 
 All existing API endpoints remain supported, including `/api/models?model=<key>&tier=<tier>`, `/api/gates`, `/api/system` and `/api/harness`; `/api/work` and `/api/machine` add compact compositions without new SQL. `/api/delegation` and `/api/usage` still return 404. The historical API details below describe data retained for tools and compatibility, including cards removed from the navigation.
 
+`/api/repo?name=<repo>&days=N` returns daily Claude and Codex tokens, active session counts and up to 50 Codex runs for the exact, case-sensitive stored project name (git folder basename for Claude and runs, remote URL basename with folder fallback for Codex sessions), with Claude usage limited to 90 days of retained messages.
+
 ### Model outcomes and review gates (H8b, 2026-11-14)
 
 Models now starts with **Compare models**. `/api/models?days=30&tier=Standard-A` adds `compare` and `pairs` to the existing payload. The tier selector stays in component state and leaves the hash unchanged. Allowed tiers: All, Skip, Standard, Standard-A, Standard-B, Important, Critical, Exploration, Other; missing or unknown means All.

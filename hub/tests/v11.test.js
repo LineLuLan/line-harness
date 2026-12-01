@@ -38,7 +38,7 @@ test('v11 migration: collector backs up v10 before adding findings and preserves
   s.close();
   // Read-only query compatibility before a collector migration.
   const old = new DatabaseSync(env.LINE_HUB_DB, { readOnly: true });
-  try { for (const page of Object.values(q.pages)) assert.ok(page(old, q.range(14))); }
+  try { for (const page of Object.values(q.pages)) assert.ok(page === q.pages.repo ? page(old, q.range(14), 'inel') : page(old, q.range(14))); }
   finally { old.close(); }
   assert.equal((await collect(config, options(['--min-interval-s', '0']))).skipped, 'migration');
   await collect(config, options(['--migrate', '--min-interval-s', '0']));

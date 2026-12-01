@@ -345,7 +345,8 @@ function meta(db) {
 }
 // Codex input_tokens already include cached_input_tokens (verified on real data:
 // total_tokens = input + output). Show fresh input only, so every source adds up the same way.
-const FRESH_INPUT = "SUM(CASE WHEN s.name='codex' THEN max(input-cache_read,0) ELSE input END)";
+const codexFreshInput = (input, cacheRead) => `max(${input}-${cacheRead},0)`;
+const FRESH_INPUT = `SUM(CASE WHEN s.name='codex' THEN ${codexFreshInput('input', 'cache_read')} ELSE input END)`;
 function tokensByDay(db, r) {
   return db.prepare(`SELECT t.day, s.name source, ${FRESH_INPUT} input, SUM(output) output, SUM(cache_read) cache_read,
       SUM(cache_write) cache_write, SUM(reasoning) reasoning, SUM(messages) messages FROM daily_tokens t
@@ -362,6 +363,51 @@ function series(r, rows, pick, filter = () => true) {
   return r.list.map(d => map.get(d) || 0);
 }
 const total = x => x.input + x.output + x.cache_read + x.cache_write;
+
+/* Repo identity comes from names(kind='project'). Claude sessions and runs use collector/repo.js
+ * repoOf: the git folder basename, resolving worktrees to their main checkout. Codex sessions
+ * prefer the remote URL's last segment and fall back to the folder (collector/parsers.js).
+ * Claude daily usage covers retained messages (90 days). Verified by tests/h1-repo.test.js. */
+function repo(db, r, name) {
+  const zero = () => ({ input: 0, output: 0, cache_read: 0, cache_write: 0, total: 0 });
+  const days = r.list.map(day => ({ day, claude: zero(), codex: zero() }));
+  const result = { repo: name, days, totals: { claude: 0, codex: 0 }, runs: [], sessions: { claude: 0, codex: 0 } };
+  db.prepare('BEGIN').run();
+  let finish = 'COMMIT';
+  try {
+    const project = db.prepare("SELECT id FROM names WHERE kind='project' AND name=?").get(name);
+    if (!project) return result;
+
+    const bounds = [project.id, r.startDay, r.today];
+    const byDay = new Map(days.map(row => [row.day, row]));
+    function usage(side, from, input) {
+      const rows = `FROM ${from} ON s.session_id=d.session_id WHERE s.project=? AND d.day BETWEEN ? AND ?`;
+      result.sessions[side] = db.prepare(`SELECT COUNT(DISTINCT d.session_id) AS n ${rows}`).get(...bounds).n;
+      const daily = db.prepare(`SELECT d.day, SUM(${input}) AS input, SUM(d.output) AS output,
+          SUM(d.cache_read) AS cache_read, SUM(d.cache_write) AS cache_write ${rows} GROUP BY d.day`).all(...bounds);
+      for (const { day, ...tokens } of daily) {
+        tokens.total = total(tokens);
+        byDay.get(day)[side] = tokens;
+        result.totals[side] += tokens.total;
+      }
+    }
+    usage('claude', 'claude_messages d JOIN claude_sessions s', 'd.input');
+    if (hasTable(db, 'codex_days'))
+      usage('codex', 'codex_days d JOIN codex_sessions s', codexFreshInput('d.input', 'd.cache_read'));
+
+    result.runs = db.prepare(`SELECT run.run_id, run.started, run.ended, run.exit_code, m.name AS model,
+        e.name AS effort, run.is_resume, CASE WHEN run.ended >= run.started THEN run.ended-run.started END AS secs,
+        c.total_tokens AS tokens FROM runs run JOIN names m ON m.id=run.model LEFT JOIN names e ON e.id=run.effort
+        LEFT JOIN codex_sessions c ON c.session_id=run.codex_session_id WHERE run.project=? AND run.day BETWEEN ? AND ?
+        ORDER BY run.started DESC, run.run_id ASC LIMIT 50`).all(...bounds);
+    return result;
+  } catch (error) {
+    finish = 'ROLLBACK';
+    throw error;
+  } finally {
+    db.prepare(finish).run();
+  }
+}
 
 // The equal-length period just before the range (for KPI deltas). Rows are read from its start
 // and filtered to day < r.startDay by the caller.
@@ -1950,6 +1996,6 @@ function machine(db, r) {
   };
 }
 
-module.exports = { range, pages: { overview, supervisor, workers, cost, productivity, harness, gates, system, trace, models, work, machine }, modelCompare, abPairs, gates, compareTier, ledgerKey, tierOf, layerClean, firstPassClean, median,
+module.exports = { range, pages: { overview, supervisor, workers, cost, productivity, harness, gates, system, trace, models, work, machine, repo }, modelCompare, abPairs, gates, compareTier, ledgerKey, tierOf, layerClean, firstPassClean, median,
   anomaly, fitLine, forecast, weekOf, exactMedian, TASK_TYPES, classifyTask, capabilityNotes, taskNotes, sideOf, failRounds,
   ledgerRows, runTokens, hookRank, quota, pace, paceHistory, burndown, actionBox, FIRES, RULES, bigThreads, strayAgents, quotaName, latestSample, folders, routeAdvice, routeInputOf, usage, evaluateRules, liveQuotas, ontologyStatus };
