@@ -1,6 +1,9 @@
 # Intent: prove codex-review.ps1 sends layer-2 review to fake grok (never real grok or codex) and leaves Dir bytes unchanged. Status: K6b. Next: host real grok review. Blockers: none. Confidence: temp cache, temp accounts, fake-grok argv.
 $ErrorActionPreference = 'Stop'
 $bin = Split-Path -Parent $PSScriptRoot
+. (Join-Path $bin 'grok-gate.ps1')
+# 2026-12-03: inspect inherited grok.enabled before creating any suite fixtures.
+if (-not (Test-GrokEnabled -StateDir (Get-GrokStateDir))) { Write-Host 'SKIP (Grok hidden)'; exit 0 }
 $review = Join-Path $bin 'codex-review.ps1'
 $fake = Join-Path $PSScriptRoot 'fixtures\fake-grok.cmd'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -150,6 +153,7 @@ try {
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
   }
   [IO.File]::WriteAllText($specPath, $packet, $utf8)
+  [IO.File]::WriteAllText((Join-Path $stateDir 'grok.enabled'), 'enabled', $utf8)
   [IO.File]::WriteAllText($ontologyPath, '{"quota":{"thresholds":{"codexUsed3":95}}}', $utf8)
   Write-Answer (Join-Path $root 'pass.txt') $passAnswer
   Write-Answer (Join-Path $root 'fail.txt') $failAnswer
@@ -364,14 +368,14 @@ try {
 
   $copy = Join-Path $root 'nolib'
   New-Item -ItemType Directory -Path $copy -Force | Out-Null
-  foreach ($file in @('codex-review.ps1','codex-acc-lib.ps1','codex-sandbox-lib.ps1','ram-preflight.ps1','review-findings-lib.ps1','packet-lint.ps1')) {
+  foreach ($file in @('codex-review.ps1','codex-acc-lib.ps1','codex-sandbox-lib.ps1','ram-preflight.ps1','review-findings-lib.ps1','packet-lint.ps1','grok-gate.ps1')) {
     Copy-Item -LiteralPath (Join-Path $bin $file) -Destination (Join-Path $copy $file)
   }
   $savedReview = $review
   $review = Join-Path $copy 'codex-review.ps1'
   Set-Fake (Join-Path $root 'pass.txt') '0'
   $noLib = Invoke-GrokReview ($common + @('-Engine','grok','-SkipGates'))
-  Assert-Review ($noLib.Code -eq 3 -and $noLib.Text -match 'VERDICT: UNKNOWN \(grok engine library not found\)' -and -not (Test-Path -LiteralPath $argvPath)) 'missing library with -Engine grok exits 3' $noLib.Text
+  Assert-Review ($noLib.Code -eq 2 -and $noLib.Text -ceq (Format-GrokHiddenMessage -StateDir $stateDir) -and -not (Test-Path -LiteralPath $argvPath)) 'missing library with -Engine grok refuses before gates' $noLib.Text
   Set-Fake (Join-Path $root 'pass.txt') '0'
   $noLibAuto = Invoke-GrokReview ($common + @('-Engine','auto','-SkipGates'))
   Assert-Review ($noLibAuto.Code -eq 3 -and $noLibAuto.Text -notmatch 'reviewer grok' -and $noLibAuto.Text -notmatch 'grok engine library' -and -not (Test-Path -LiteralPath $argvPath)) 'missing library with auto stays on codex' $noLibAuto.Text

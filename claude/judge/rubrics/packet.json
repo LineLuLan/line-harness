@@ -1,0 +1,93 @@
+{
+  "mode": "packet",
+  "criteria": [
+    {
+      "id": "C1",
+      "question": "Does the packet state one testable goal?",
+      "weight": 2,
+      "anchors": {
+        "0": "No goal is stated.",
+        "1": "Several goals compete or success is subjective.",
+        "2": "One goal has an observable outcome.",
+        "3": "One bounded goal has an explicit pass condition."
+      }
+    },
+    {
+      "id": "C2",
+      "question": "Do testable success criteria cover the goal?",
+      "weight": 3,
+      "anchors": {
+        "0": "No criteria are given.",
+        "1": "Criteria omit a central outcome or cannot be tested.",
+        "2": "The main outcome and its criteria are testable.",
+        "3": "Every part of the goal maps to a testable criterion."
+      }
+    },
+    {
+      "id": "C3",
+      "question": "Are the FILES complete and scoped?",
+      "weight": 2,
+      "anchors": {
+        "0": "No file scope is given.",
+        "1": "Needed paths are missing or permissions are unclear.",
+        "2": "Required paths and edit boundaries are identifiable.",
+        "3": "Every dependency and deliverable has a precise path and access boundary."
+      }
+    },
+    {
+      "id": "C4",
+      "question": "Is there a worked example for each non-trivial rule?",
+      "weight": 3,
+      "anchors": {
+        "0": "No usable examples accompany the rules.",
+        "1": "Examples leave central rules unexplained.",
+        "2": "Examples demonstrate the main rules with expected results.",
+        "3": "Every non-trivial rule has concrete input and expected output, or none requires an example."
+      }
+    },
+    {
+      "id": "C5",
+      "question": "Are the instructions consistent?",
+      "weight": 3,
+      "anchors": {
+        "0": "Requirements demand mutually exclusive outcomes.",
+        "1": "A contradiction requires an implementation guess.",
+        "2": "The requirements agree on all material behavior.",
+        "3": "Criteria, fixtures, constraints and definitions agree even at boundaries."
+      }
+    },
+    {
+      "id": "C6",
+      "question": "Can VALIDATE run and prove the criteria?",
+      "weight": 2,
+      "anchors": {
+        "0": "Validation is absent.",
+        "1": "Commands are incomplete or prove little.",
+        "2": "Runnable commands cover the core criteria.",
+        "3": "Commands and expected results prove each success criterion."
+      }
+    },
+    {
+      "id": "C7",
+      "question": "Is there a check through the real execution path?",
+      "weight": 1,
+      "anchors": {
+        "0": "There is no real-path check.",
+        "1": "A real check is mentioned without a procedure.",
+        "2": "An executable check exercises the normal entry point.",
+        "3": "The check exercises real dependencies and specifies observable success."
+      }
+    },
+    {
+      "id": "C8",
+      "question": "Are stop rules and rollback actionable?",
+      "weight": 1,
+      "anchors": {
+        "0": "Both are missing.",
+        "1": "One is missing or neither is actionable.",
+        "2": "Both describe concrete actions.",
+        "3": "Stop conditions, responsibility and restoration steps are explicit."
+      }
+    }
+  ]
+}

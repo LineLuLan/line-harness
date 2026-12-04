@@ -1,16 +1,16 @@
 ---
 name: feedback-no-auto-grok
-description: "30/11 Line: không tự chuyển sang Grok nữa; chỉ dùng Grok khi Line yêu cầu trong hội thoại hiện tại"
+description: "3/12 Line: Grok không sài nữa -> TẠM ẨN (khóa, giữ code để mở lại); trước đó 30/11 chỉ dùng Grok khi Line yêu cầu"
 metadata:
   node_type: memory
   type: feedback
   originSessionId: ea625a11-9d35-4bcd-9eab-c3b3d804ee03
-  modified: 2026-11-30T11:36:14.782Z
+  modified: 2026-12-03T16:05:01.789Z
 ---
 
-2026-11-30 Line: "Bỏ tự động qua Grok nha và khi nào tôi yêu cầu mới sài Grok".
-- `~/.claude/state/engine.txt` = `codex` (đã đặt từ 27/11) nên codex-do và codex-review không bao giờ tự chọn Grok.
-- CLAUDE.md đã sửa: Codex >= 95% -> đổi sang tài khoản Codex ít dùng nhất (codex-acc); cả 3 >= 95% -> Opus subagent worker + Fable L2, báo Line.
+2026-12-03 Line: "Bỏ hẳn grok ra khỏi nha vì không sài nữa, tạm ẩn" -> chọn "Tạm ẩn": giữ code Grok, khóa -Engine grok / review grok, bỏ dòng grok trên statusline, bỏ Grok khỏi CLAUDE.md/docs, test grok báo SKIP. Mở lại được khi Line muốn.
+- 2026-11-30 trước đó: "Bỏ tự động qua Grok nha và khi nào tôi yêu cầu mới sài Grok"; `~/.claude/state/engine.txt` = `codex`.
+- Codex >= 95% -> đổi tài khoản Codex ít dùng nhất (codex-acc); cả 3 >= 95% -> Opus subagent worker + Fable L2, báo Line.
 
-**Why:** Line muốn tự quyết khi nào dùng Grok (trước đó Grok không khả dụng với Line).
-**How to apply:** chỉ thêm `-Engine grok` khi Line nói rõ dùng Grok trong hội thoại hiện tại; không đổi engine.txt sang auto/grok. Liên quan [[grok-cli]], [[account-switcher]], [[bao-codex-mode]].
+**Why:** Line không dùng Grok nữa; muốn harness gọn nhưng còn đường quay lại.
+**How to apply:** không đề xuất Grok trong routing hay backlog; không bật lại trừ khi Line nói rõ. Việc ẩn Grok làm theo slice K16-G (xem handoff 03-dec). Liên quan [[grok-cli]], [[account-switcher]], [[bao-codex-mode]].

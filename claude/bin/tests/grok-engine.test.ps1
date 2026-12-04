@@ -1,6 +1,9 @@
 # Intent: prove the K5d byte-exact Grok engine (setup, bring-back, conflict, rollback, undo) without Grok or WMI. Status: regression suite. Next: host E2E. Blockers: none. Confidence: real temporary Git repositories, autocrlf true and false.
 $ErrorActionPreference = 'Stop'
 $bin = Split-Path -Parent $PSScriptRoot
+. (Join-Path $bin 'grok-gate.ps1')
+# 2026-12-03: inspect inherited grok.enabled before creating any suite fixtures.
+if (-not (Test-GrokEnabled -StateDir (Get-GrokStateDir))) { Write-Host 'SKIP (Grok hidden)'; exit 0 }
 $source = Split-Path -Parent (Split-Path -Parent $bin)
 $tempRoot = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
 $fixture = Join-Path $tempRoot ('grok-engine-test-' + [guid]::NewGuid().ToString('N'))
@@ -94,6 +97,7 @@ try {
   $realRunNewest = (@(Get-ChildItem -LiteralPath $realRuns -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 5 | ForEach-Object { $_.Name }) -join ',')
   $defaultState = Join-Path $fixture 'state default'
   $env:CODEX_DO_STATE_DIR = $defaultState
+  Write-Fixture (Join-Path $defaultState 'grok.enabled') 'enabled'
   $env:GROK_DO_BIN = Join-Path $PSScriptRoot 'fixtures\fake-grok.cmd'
   $env:CODEX_DO_NOTIFY = '0'
   $env:CODEX_ACC_ROOT = Join-Path $fixture 'accounts'
@@ -722,6 +726,7 @@ try {
   $standIn = $null
   try {
     $env:CODEX_DO_STATE_DIR = Join-Path $fixture 'cancel-state'
+    Write-Fixture (Join-Path $env:CODEX_DO_STATE_DIR 'grok.enabled') 'enabled'
     $cancelRun = '20261118-120000-ab12'
     $cancelFolder = Join-Path $env:CODEX_DO_STATE_DIR "runs\$cancelRun"
     New-Item -ItemType Directory -Path $cancelFolder -Force | Out-Null
@@ -757,6 +762,7 @@ try {
   try {
     $undoState = Join-Path $fixture 'undo-state'
     $env:CODEX_DO_STATE_DIR = $undoState
+    Write-Fixture (Join-Path $undoState 'grok.enabled') 'enabled'
     $repoA = New-TestRepo 'undo repo A' 'true' @{ 'a.txt' = (B "a`r`n") }
     $repoB = New-TestRepo 'undo repo B' 'false' @{ 'b.txt' = (B "b`n") }
     $runA = Start-TestRun $repoA '20261118-100000-aaa1' $undoState
@@ -902,7 +908,7 @@ try {
   function Invoke-Engine([hashtable]$Arguments) {
     $all = @{ Now = $engineNow; Threshold = 95; Cache = $null }
     foreach ($key in $Arguments.Keys) { $all[$key] = $Arguments[$key] }
-    return Resolve-DispatchEngine @all
+    return Resolve-DispatchEngine @all -StateDir $defaultState
   }
   function Test-Decision($Decision, [string]$Engine, [string]$Source) { return ($Decision.engine -ceq $Engine -and $Decision.source -ceq $Source -and $Decision.exitCode -eq 0) }
   # Precedence matrix: flag > env > file > auto.
@@ -1012,6 +1018,7 @@ try {
   Write-Fixture (Join-Path $ontologyDir 'broken.json') '{not json'
   Assert-Grok ((Get-DispatchEngineThreshold -OntologyPath $env:ULTRATHINK_ONTOLOGY) -eq 95 -and (Get-DispatchEngineThreshold -OntologyPath (Join-Path $ontologyDir 'ninety.json')) -eq 90 -and (Get-DispatchEngineThreshold -OntologyPath (Join-Path $ontologyDir 'bad.json')) -eq 95 -and (Get-DispatchEngineThreshold -OntologyPath (Join-Path $ontologyDir 'broken.json')) -eq 95 -and (Get-DispatchEngineThreshold -OntologyPath (Join-Path $ontologyDir 'missing.json')) -eq 95) 'threshold = ontology codexUsed3 (repo 95, fixture 90), fallback 95'
   $ioState = Join-Path $fixture 'engine-io-state'; $ioCache = Join-Path $fixture 'engine-io-cache'
+  Write-Fixture (Join-Path $ioState 'grok.enabled') 'enabled'
   New-Item -ItemType Directory -Path $ioCache | Out-Null
   Write-Fixture (Join-Path $ioCache 'codex-usage.json') ('{"weekly":{"usedPercent":92,"resetsAt":' + $futureReset + '}}')
   Assert-Grok ((Resolve-DispatchEngine -StateDir $ioState -CacheDir $ioCache -OntologyPath (Join-Path $ontologyDir 'ninety.json') -Now $engineNow).engine -ceq 'grok' -and (Resolve-DispatchEngine -StateDir $ioState -CacheDir $ioCache -OntologyPath $env:ULTRATHINK_ONTOLOGY -Now $engineNow).engine -ceq 'codex') 'explicit -StateDir/-CacheDir/-OntologyPath inputs are read only when given'
@@ -1038,6 +1045,7 @@ try {
     $engineCacheDir = Join-Path $fixture 'engine cache'
     New-Item -ItemType Directory -Path $engineCacheDir | Out-Null
     $env:CODEX_DO_STATE_DIR = $engineState
+    Write-Fixture (Join-Path $engineState 'grok.enabled') 'enabled'
     $env:CODEX_DO_USAGE_CACHE_DIR = $engineCacheDir
     Remove-Item Env:CODEX_DO_ENGINE -ErrorAction SilentlyContinue
     Write-Fixture (Join-Path $env:CODEX_ACC_ROOT 'active') "main`n"
@@ -1193,6 +1201,7 @@ try {
   try {
     $k6State = Join-Path $fixture 'k6 state'
     $env:CODEX_DO_STATE_DIR = $k6State
+    Write-Fixture (Join-Path $k6State 'grok.enabled') 'enabled'
     $env:CODEX_DO_ENGINE = 'codex'
     $k6Runs = Join-Path $k6State 'runs'
     $ownerRuns = $k6Runs

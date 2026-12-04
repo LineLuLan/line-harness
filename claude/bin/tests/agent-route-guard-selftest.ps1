@@ -33,7 +33,7 @@ function Assert-ProcessResult($label, $exitCode, $elapsed) {
     $script:maxElapsed = [Math]::Max($script:maxElapsed, $elapsed)
 }
 
-function Assert-Deny($label, $output, $rule) {
+function Assert-Deny($label, $output, $rule, $expectedPct = 7) {
     if ($output.Count -ne 1 -or $output[0] -isnot [string]) { throw "$label expected one JSON line: $output" }
     $result = ($output[0] | ConvertFrom-Json).hookSpecificOutput
     if ($result.hookEventName -cne 'PreToolUse' -or $result.permissionDecision -cne 'deny') {
@@ -42,10 +42,11 @@ function Assert-Deny($label, $output, $rule) {
     $reason = $result.permissionDecisionReason
     if ($reason.Length -gt 700) { throw "$label reason exceeds 700 characters" }
     foreach ($term in @(
-        $rule, '7%',
+        $rule, "Codex weekly usage is $expectedPct%.",
         'powershell -NoProfile -File C:\Users\ADMIN\.claude\bin\codex-review.ps1 -Dir <repo root> -SpecFile <packet>',
         'powershell -NoProfile -File C:\Users\ADMIN\.claude\bin\codex-do.ps1 -Dir <repo root> -SpecFile <packet> -Sandbox read-only -Model gpt-6.2-astra',
-        'FABLE-OK: critical-final|astra-fail|root-cause|line-asked', 'CLAUDE-OK: <reason>'
+        'FABLE-OK: critical-final|astra-fail|root-cause|line-asked|council|hard-impl', 'CLAUDE-OK: <reason>',
+        "hard-impl needs a LINE-OK: <Line's approval> line."
     )) {
         if (-not $reason.Contains($term)) { throw "$label reason missing $term" }
     }
@@ -60,13 +61,13 @@ function Assert-LogLine($label, $line, $expected) {
     }
 }
 
-function Assert-GuardCase($label, $request, $expectedLog, $denyRule, $usage = (New-UsageJson)) {
-    Set-Fixture $label.Substring(0, 1) $usage
+function Assert-GuardCase($label, $request, $expectedLog, $denyRule, $usage = (New-UsageJson), $expectedPct = 7) {
+    Set-Fixture $label $usage
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $output = @($request | powershell -NoProfile -ExecutionPolicy Bypass -File $hook 2>&1)
     $timer.Stop()
     Assert-ProcessResult $label $LASTEXITCODE $timer.ElapsedMilliseconds
-    if ($denyRule) { Assert-Deny $label $output $denyRule }
+    if ($denyRule) { Assert-Deny $label $output $denyRule $expectedPct }
     elseif ($output.Count -ne 0) { throw "$label expected silence: $output" }
 
     $log = Join-Path $env:AGENT_GUARD_LOG_DIR 'agent-guard.log'
@@ -86,6 +87,42 @@ try {
     $fable = New-AgentJson @{ model = 'fable'; subagent_type = 'general-purpose'; prompt = 'Check the changes' }
     $reviewPrompt = 'You are an independent layer-2 reviewer...'
     $review = New-AgentJson @{ prompt = $reviewPrompt }
+
+    foreach ($reason in @('critical-final', 'astra-fail', 'root-cause', 'line-asked', 'council')) {
+        Assert-GuardCase "Fable marker $reason" (New-AgentJson @{ model = 'fable'; prompt = "FABLE-OK: $reason" }) `
+            'allow-marker rule=fable model=fable type=none codex=10' -Usage (New-UsageJson 10)
+    }
+    $hardImpl = 'FABLE-OK: hard-impl'
+    $unapproved = New-AgentJson @{ model = 'fable'; prompt = $hardImpl }
+    $approved = New-AgentJson @{ model = 'fable'; prompt = "$hardImpl`nLINE-OK: Line 2026-12-04 `"ok fable lam`"" }
+    Assert-GuardCase 'Approved hard-impl' $approved 'allow-marker rule=fable model=fable type=none codex=10' -Usage (New-UsageJson 10)
+    Assert-GuardCase 'Unapproved hard-impl low usage' $unapproved 'deny rule=fable model=fable type=none codex=10' 'fable' `
+        -Usage (New-UsageJson 10) -ExpectedPct 10
+    Assert-GuardCase 'Unapproved hard-impl high usage' $unapproved 'deny rule=fable model=fable type=none codex=90' 'fable' `
+        -Usage (New-UsageJson 90) -ExpectedPct 90
+    Assert-GuardCase 'Unapproved hard-impl missing usage' $unapproved 'deny rule=fable model=fable type=none codex=na' 'fable' `
+        -Usage '' -ExpectedPct 'na'
+    Assert-GuardCase 'Unapproved hard-impl stale usage' $unapproved 'deny rule=fable model=fable type=none codex=na' 'fable' `
+        -Usage (New-UsageJson 90 7) -ExpectedPct 'na'
+    $blankApproval = New-AgentJson @{ model = 'fable'; prompt = "$hardImpl`nLINE-OK:`nunrelated text`nFABLE-OK: root-cause" }
+    Assert-GuardCase 'Blank approval with later override' $blankApproval 'deny rule=fable model=fable type=none codex=10' 'fable' `
+        -Usage (New-UsageJson 10) -ExpectedPct 10
+    $earlierOverride = New-AgentJson @{ model = 'fable'; prompt = "FABLE-OK: council`r`n$hardImpl`r`nLINE-OK: `t" }
+    Assert-GuardCase 'Blank approval with earlier override' $earlierOverride 'deny rule=fable model=fable type=none codex=10' 'fable' `
+        -Usage (New-UsageJson 10) -ExpectedPct 10
+    # Touch-up 2026-12-04 (Astra r1 P1): a reason on the line after a bare marker is not a marker.
+    $splitCouncil = New-AgentJson @{ model = 'fable'; prompt = "FABLE-OK:`ncouncil meeting notes" }
+    Assert-GuardCase 'Split-line council is no marker' $splitCouncil 'deny rule=fable model=fable type=none codex=10' 'fable' `
+        -Usage (New-UsageJson 10) -ExpectedPct 10
+    $splitHardImpl = New-AgentJson @{ model = 'fable'; prompt = "FABLE-OK: root-cause`nFABLE-OK:`nhard-impl later" }
+    Assert-GuardCase 'Split-line hard-impl keeps root-cause' $splitHardImpl 'allow-marker rule=fable model=fable type=none codex=10' `
+        -Usage (New-UsageJson 10)
+    $legacySplit = New-AgentJson @{ model = 'fable'; prompt = "FABLE-OK:`nroot-cause" }
+    Assert-GuardCase 'Legacy split-line old reason still allowed' $legacySplit 'allow-marker rule=fable model=fable type=none codex=10' `
+        -Usage (New-UsageJson 10)
+    $upperHardImpl = New-AgentJson @{ model = 'fable'; prompt = 'FABLE-OK: HARD-IMPL' }
+    Assert-GuardCase 'Uppercase hard-impl still needs LINE-OK' $upperHardImpl 'deny rule=fable model=fable type=none codex=10' 'fable' `
+        -Usage (New-UsageJson 10) -ExpectedPct 10
 
     Assert-GuardCase 'a. Bash is silent' '{"tool_name":"Bash"}'
     Assert-GuardCase 'b. Fable denied' $fable 'deny rule=fable model=fable type=general-purpose codex=7' 'fable'

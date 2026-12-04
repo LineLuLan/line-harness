@@ -33,7 +33,7 @@ $rules = @(foreach ($line in [IO.File]::ReadAllLines($ruleFile, $utf8)) {
 
 $extensions = '.ps1', '.psm1', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.json', '.md', '.txt', '.cmd', '.bat', '.toml', '.yml', '.yaml'
 $topFiles = 'CLAUDE.md', 'settings.json', 'statusline-ultrathink.js'
-$folders = 'bin', 'hooks', 'docs', 'ontology', 'mods', 'commands', 'tests'
+$folders = 'bin', 'hooks', 'docs', 'ontology', 'mods', 'commands', 'tests', 'judge'
 $allowedDomains = 'anthropic.com', 'users.noreply.github.com', 'example.com', 'example.org', 'openai.com'
 $email = [regex]'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 $secrets = [ordered]@{

@@ -2,6 +2,11 @@
 # Status: fixture-covered. Next: supervisor wires this hook. Blockers: none. Confidence: timed process checks.
 $statusFolder = 'ultrathink-status'
 $invariant = [Globalization.CultureInfo]::InvariantCulture
+$fableReasons = 'critical-final|astra-fail|root-cause|line-asked|council|hard-impl'
+# Touch-up 2026-12-04 (Astra r1+r2 P1): the four old reasons keep their legacy \s* match;
+# the two new reasons must sit on the marker line (horizontal whitespace only).
+$fableMarkerPattern = "(?im)^\s*FABLE-OK:\s*(critical-final|astra-fail|root-cause|line-asked)\b|^[ \t]*FABLE-OK:[ \t]*(council|hard-impl)\b"
+$lineApprovalPattern = '(?im)^[ \t]*LINE-OK:[ \t]*\S+'
 
 function ConvertTo-FiniteNumber($value) {
     $number = 0.0
@@ -38,9 +43,16 @@ try {
     $description = [string]$request.tool_input.description
     $rule = 'none'
     $hasMarker = $false
+    $missingLineApproval = $false
     if ($model -match 'fable') {
         $rule = 'fable'
-        $hasMarker = $prompt -match '(?m)^\s*FABLE-OK:\s*(critical-final|astra-fail|root-cause|line-asked)\b'
+        foreach ($marker in [regex]::Matches($prompt, $fableMarkerPattern)) {
+            $hasMarker = $true
+            if ($marker.Groups[2].Value -eq 'hard-impl') {
+                $missingLineApproval = $prompt -notmatch $lineApprovalPattern
+                break
+            }
+        }
     }
     elseif ($agentType -notin @('Explore', 'claude-code-guide', 'web-fetch', 'statusline-setup', 'codex:codex-rescue') -and
         "$prompt`n$description" -match 'layer[- ]?2|\breviewer\b|code review|re-review|pre-dispatch read|design review|design task|architecture task') {
@@ -56,7 +68,8 @@ try {
 
     $decision = 'allow'
     if ($rule -ne 'none') {
-        if ($hasMarker) { $decision = 'allow-marker' }
+        if ($missingLineApproval) { $decision = 'deny' }
+        elseif ($hasMarker) { $decision = 'allow-marker' }
         elseif ($null -eq $codexPct) { $decision = 'allow-nodata' }
         elseif ($codexPct -ge $threshold) { $decision = 'allow-codex-high' }
         else { $decision = 'deny' }
@@ -89,7 +102,8 @@ try {
             'powershell -NoProfile -File C:\Users\ADMIN\.claude\bin\codex-review.ps1 -Dir <repo root> -SpecFile <packet>'
             'For pre-read, design or analysis, run the following command.'
             'powershell -NoProfile -File C:\Users\ADMIN\.claude\bin\codex-do.ps1 -Dir <repo root> -SpecFile <packet> -Sandbox read-only -Model gpt-6.2-astra'
-            'Prompt overrides are FABLE-OK: critical-final|astra-fail|root-cause|line-asked or CLAUDE-OK: <reason>.'
+            "Prompt overrides are FABLE-OK: $fableReasons or CLAUDE-OK: <reason>."
+            "hard-impl needs a LINE-OK: <Line's approval> line."
         ) -join "`n"
         $output = @{ hookSpecificOutput = [ordered]@{
             hookEventName = 'PreToolUse'

@@ -734,22 +734,22 @@ function routeInputOf(rows) {
 /* routeAdvice(input): CLAUDE.md "Route by quota pace" as a pure function (H8a matrix, Line 2026-11-14).
  * Codex level C3 used >= 95; C2 pace > 1.3 or used >= 85; C1 pace > 1.0 or used >= 70; else C0.
  * Claude K1 = 7-day pace > 1.2 or used >= 70; K5 flag = 5-hour used >= 80 (handoff, rows still shown).
- * C3 (K0 or K1) routes to Grok workers via codex-do auto, Critical to an Opus subagent (Line 2026-11-18); there is
- * no stop rule, so `stop` is always false. K1+C2 Standard tasks are never deferred.
+ * C3 recommends an account switch first, then Opus workers if all accounts are out (Line 2026-12-03).
+ * The active account alone cannot trigger a dispatch stop. K1+C2 Standard tasks are never deferred.
  * Intent: Hub tells Line today's routing. Status: done. Next: H8b may log advice vs actual model.
  * Blockers: none. Confidence: tests/h8a-route.test.js (every cell + boundaries). */
 const DEFAULT_ROUTE = { codexPace1: 1.0, codexPace2: 1.3, codexUsed1: 70, codexUsed2: 85, codexUsed3: 95, claudePace: 1.2, claudeUsed: 70, claude5Used: 80 };
 const DEFAULT_WORK = ['Standard-A', 'Standard-B', 'Important/Critical worker', 'Exploration', 'Layer-2 review', 'Layer-3 Important', 'Layer-3 Critical'];
 const RM = { sol: 'gpt-6.2-sol high', astra: 'gpt-6.2-astra high', astraNr: 'gpt-6.2-astra high (no resumes)', luna: 'gpt-6.2-sol high then gpt-6.2-astra xhigh',
   sbCond: 'gpt-6.2-sol high if <=3 files and runnable VALIDATE, else gpt-6.2-astra high', opus: 'Opus subagent', explore: 'Claude Explore subagent',
-  fable: 'Fable subagent', l2astra: 'gpt-6.2-astra', grok: 'grok-4.7-build-fast xhigh (codex-do auto)',
-  grokImp: 'grok-4.7-build-fast xhigh; Critical: Opus subagent' };
-// Rows 0-4 (Standard-A .. Layer-2) per Claude level and Codex level; every cell has a row set (C3 = Grok, K5f 2026-11-18).
+  fable: 'Fable subagent', l2astra: 'gpt-6.2-astra',
+  acctSwitch: 'Switch Codex account (codex-acc.ps1 use); all accounts out: Opus subagent' };
+// Rows 0-4 (Standard-A .. Layer-2) per Claude level and Codex level; every cell has a row set.
 const DEFAULT_MATRIX = {
   K0: { C0: [RM.sol, RM.astra, RM.astra, RM.luna, RM.l2astra], C1: [RM.sol, RM.sbCond, RM.astra, RM.explore, RM.l2astra],
-    C2: [RM.opus, RM.opus, RM.astraNr, RM.explore, RM.fable], C3: [RM.grok, RM.grok, RM.grokImp, RM.grok, RM.fable] },
+    C2: [RM.opus, RM.opus, RM.astraNr, RM.explore, RM.fable], C3: [RM.acctSwitch, RM.acctSwitch, RM.acctSwitch, RM.acctSwitch, RM.fable] },
   K1: { C0: [RM.sol, RM.astra, RM.astra, RM.luna, RM.l2astra], C1: [RM.sol, RM.sbCond, RM.astra, RM.explore, RM.l2astra],
-    C2: [RM.sol, RM.sol, RM.astraNr, RM.explore, RM.l2astra], C3: [RM.grok, RM.grok, RM.grokImp, RM.grok, RM.fable] }
+    C2: [RM.sol, RM.sol, RM.astraNr, RM.explore, RM.l2astra], C3: [RM.acctSwitch, RM.acctSwitch, RM.acctSwitch, RM.acctSwitch, RM.fable] }
 };
 const DEFAULT_LAYER3 = { K0: 'Opus supervisor (Fable only for the Critical final review)', K1: 'Opus supervisor (Fable only for Critical)', critical: 'Opus supervisor; one Fable 5.2 subagent reviews the final diff after Astra PASS' };
 const DEFAULT_ALERTS = { quotaPace: 1.3, quotaUsed: 85, handoffUsed: 80, commitPct: 90, diskFreePct: 10, folderDays: 14, cleanDrop: 15, cleanMinTasks: 3,
@@ -820,14 +820,14 @@ function loadOntology() {
       matrix[k] = {};
       for (const c of ['C0', 'C1', 'C2', 'C3']) {
         const row = routing.matrix?.[k]?.[c];
-        // Intent: K1.C3 is a normal Grok row now; the old 'STOP' literal is invalid (whole-file fallback).
+        // Intent: K1.C3 uses the same row format as the other cells; the old 'STOP' literal is invalid (whole-file fallback).
         // Status: complete (K5f 2026-11-18). Next: none. Blockers: none. Confidence: tests/ontology.test.js.
         need(Array.isArray(row) && row.length === 5 && row.every(id => typeof id === 'string' && Object.hasOwn(routing.labels, id)), `routing.matrix.${k}.${c}`);
         matrix[k][c] = row.map(id => routing.labels[id]);
       }
     }
     need(routing.layer3 && Object.keys(DEFAULT_LAYER3).every(k => string(routing.layer3[k])), 'routing.layer3');
-    // stopText: unused since ontology 1.4.0 (K1+C3 routes to Grok); kept only so older ontology files still validate.
+    // stopText: unused since ontology 1.4.0; kept only so older ontology files still validate.
     need(string(routing.stopText) && string(routing.k5Banner), 'routing text');
     need(alerts && Object.keys(DEFAULT_ALERTS).every(k => Number.isFinite(alerts[k]))
       && Object.entries(alerts).every(([k, v]) => k === '$comment' || Number.isFinite(v)), 'alerts');
@@ -849,7 +849,7 @@ function loadOntology() {
       status: { state: 'loaded', version: o.version, error: null } };
   } catch (e) {
     return { thresholds: DEFAULT_ROUTE, work: DEFAULT_WORK, matrix: DEFAULT_MATRIX, layer3: DEFAULT_LAYER3,
-      // stopText: unused since ontology 1.4.0 (K1+C3 routes to Grok); kept only so older ontology files still validate.
+      // stopText: unused since ontology 1.4.0; kept only so older ontology files still validate.
       stopText: 'No new packets; report to Line', banner: 'Claude 5-hour >= 80%: finish the current check, update the handoff, pause Claude work until the window resets',
       alerts: DEFAULT_ALERTS, defectCategories: DEFAULT_DEFECT_CATEGORIES, metrics: { first_pass: DEFAULT_FIRST_PASS },
       status: { state: 'fallback', version: null, error: e.message } };
@@ -875,7 +875,7 @@ function routeAdvice(input = {}) {
   else if (ku !== null && ku >= ROUTE.claudeUsed) { claudeLevel = 'K1'; claudeWhy = `Claude K1: 7-day used ${u(ku)} >= ${ROUTE.claudeUsed}`; }
   else claudeWhy = `Claude K0: 7-day pace ${kp === null ? 'n/a' : p2(kp)}, used ${ku === null ? 'n/a' : u(ku)}`;
   const handoff = k5 !== null && k5 >= ROUTE.claude5Used;
-  // Intent: no stop rule since K5f (Line 2026-11-18): C3 + K1 routes to Grok like C3 + K0; `stop` stays in the
+  // Intent: C3 reports the active account only. Both Claude levels show account-switch advice. Keep `stop` in the
   // result as false for API compatibility. Status: complete. Next: none. Blockers: none. Confidence: tests/h8a-route.test.js.
   const stop = false;
   const notes = [];

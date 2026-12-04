@@ -20,6 +20,17 @@ function Assert-True($Condition, [string]$Name) {
 function Write-TestFile([string]$Path, [string]$Content) {
   [IO.File]::WriteAllText($Path, $Content, $utf8)
 }
+# Intent: track the dispatcher default. Status: read once per suite. Next: compare the fixture.
+# Blockers: a missing literal default fails setup. Confidence: parsed parameter declaration.
+function Get-DefaultModel([string]$Path) {
+  $parseErrors = $null
+  $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$parseErrors)
+  $model = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Model' }
+  if ($parseErrors -or $model.DefaultValue -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) {
+    throw "SELFTEST FAIL: cannot read Model default from $Path"
+  }
+  return $model.DefaultValue.Value
+}
 function Invoke-TestRun([string]$Script, [string[]]$Arguments) {
   $Arguments = @(ConvertTo-SelftestDispatchArguments -Arguments $Arguments -Folder $fixture)
   if ($Script -eq (Join-Path $bin 'codex-do.ps1')) { $Arguments = @('-Attached', '-NoRamCheck') + $Arguments }
@@ -64,9 +75,19 @@ try {
   # HEAD now defaults to detached mode; this fixture compares the Attached transport.
   $baselineText = (($baselineLines -join "`n") + "`n").Replace('[switch]$Attached,', '[switch]$Attached = $true,')
   Write-TestFile $baselineScript $baselineText
-  [IO.File]::Copy((Join-Path $bin 'codex-acc-lib.ps1'), (Join-Path $baselineDir 'codex-acc-lib.ps1'))
-  $sandboxLibrary = Join-Path $bin 'codex-sandbox-lib.ps1'
-  if (Test-Path -LiteralPath $sandboxLibrary) { [IO.File]::Copy($sandboxLibrary, (Join-Path $baselineDir 'codex-sandbox-lib.ps1')) }
+  # Intent: mirror HEAD's startup dependencies. Status: copy working-tree files at their relative paths.
+  # Next: run the attached baseline. Blockers: a missing dependency fails setup. Confidence: baseline source.
+  $dependencies = foreach ($line in $baselineLines) {
+    if ($line -match '^\s*\.\s+\(Join-Path\s+\$PSScriptRoot\s+''([^'']+\.ps1)''\s*\)' -or
+        $line -match '\$ontologyPath\s*=.*Join-Path\s+\$PSScriptRoot\s+''([^'']+\.json)''') {
+      $Matches[1]
+    }
+  }
+  foreach ($relativePath in ($dependencies | Sort-Object -Unique)) {
+    $destination = [IO.Path]::GetFullPath((Join-Path $baselineDir $relativePath))
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
+    [IO.File]::Copy((Join-Path $bin $relativePath), $destination)
+  }
 
   Write-TestFile $env:CODEX_DO_BIN @'
 @echo off
@@ -119,6 +140,7 @@ if (process.env.RESUME_TEST_ROLLOUT === '1') {
 }
 '@
   $script = Join-Path $bin 'codex-do.ps1'
+  $defaultModel = Get-DefaultModel $script
   $uuid = '01a0f557-3c5d-7310-ae36-b114768e3377'
   $trail = Join-Path $env:USERPROFILE '.claude\state\dispatch-trail.log'
 
@@ -126,7 +148,7 @@ if (process.env.RESUME_TEST_ROLLOUT === '1') {
   $normalCases = @(
     @('-Dir', $workDir, 'one line'),
     @('-Dir', $workDir, '-Model', 'gpt-6-luna', '-Fast', '-Sandbox', 'read-only', '-OutFile', (Join-Path $fixture 'answer.txt'), 'one line'),
-    @('-Dir', $workDir, '-Model', 'gpt-6-sol', '-Effort', 'xhigh', '-Fast', 'one line')
+    @('-Dir', $workDir, '-Model', 'gpt-6.2-sol', '-Effort', 'xhigh', '-Fast', 'one line')
   )
   foreach ($case in $normalCases) {
     $baseline = Invoke-TestRun $baselineScript $case
@@ -146,9 +168,9 @@ if (process.env.RESUME_TEST_ROLLOUT === '1') {
   }
   $env:RESUME_TEST_CHILD = '0'
 
-  $resume = Invoke-TestRun $script @('-Dir', $workDir, '-Resume', $uuid, '-Model', 'gpt-6-sol', 'follow up')
+  $resume = Invoke-TestRun $script @('-Dir', $workDir, '-Resume', $uuid, '-Model', 'gpt-6.2-sol', 'follow up')
   $record = Read-Record
-  $expectedResume = @('exec', 'resume', '--ignore-user-config', '-m', 'gpt-6-sol', '--skip-git-repo-check', '-c', 'service_tier=priority', '-c', 'windows.sandbox="elevated"', '-c', 'model_reasoning_effort=high', '-c', 'sandbox_mode="workspace-write"', $uuid, '-')
+  $expectedResume = @('exec', 'resume', '--ignore-user-config', '-m', 'gpt-6.2-sol', '--skip-git-repo-check', '-c', 'service_tier=priority', '-c', 'windows.sandbox="elevated"', '-c', 'model_reasoning_effort=high', '-c', 'sandbox_mode="workspace-write"', $uuid, '-')
   Assert-True ($resume.Code -eq 0 -and $resume.Text.Contains("session: $uuid")) 'UUID resume exits 0 and prints session'
   Assert-ArgumentsEqual $record.Args $expectedResume 'UUID resume arguments and default sandbox'
   Assert-True (@($record.Args | Where-Object { $_ -ceq '-s' -or $_ -ceq '-C' }).Count -eq 0) 'resume omits -s and -C'
@@ -187,11 +209,11 @@ if (process.env.RESUME_TEST_ROLLOUT === '1') {
   $missing = Invoke-TestRun $script @('-Dir', $workDir, '-Resume', $uuid, 'defaults')
   Assert-True ($missing.Text.Contains('resume: no prior run found; using defaults')) 'resume reports absent metadata'
   $record = Read-Record
-  Assert-True ($record.Args[4] -ceq 'gpt-6-sol' -and $record.Args -contains 'model_reasoning_effort=high') 'unmatched resume retains defaults'
+  Assert-True ($record.Args[4] -ceq $defaultModel -and $record.Args -contains 'model_reasoning_effort=high') 'unmatched resume retains defaults'
   $runs = Join-Path $env:CODEX_DO_STATE_DIR 'runs'
   $fixtureRunNumber = 0
   foreach ($entry in @(
-    @{ Id = '20261109-100001-ffff'; Dir = $workDir; Session = $uuid; Model = 'gpt-6-sol'; Effort = 'medium' },
+    @{ Id = '20261109-100001-ffff'; Dir = $workDir; Session = $uuid; Model = 'gpt-6.2-sol'; Effort = 'medium' },
     @{ Id = '20261109-100001-0002'; Dir = $workDir; Session = $uuid; Model = 'gpt-6-astra'; Effort = 'xhigh' },
     @{ Id = '20261109-100002-0003'; Dir = $fixture; Session = 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb'; Model = 'gpt-6-luna'; Effort = 'low' }
   )) {
@@ -212,7 +234,7 @@ if (process.env.RESUME_TEST_ROLLOUT === '1') {
   foreach ($case in @(
     @{ Flags = @('-Model', 'gpt-6-luna'); Model = 'gpt-6-luna'; Effort = 'xhigh' },
     @{ Flags = @('-Effort', 'low'); Model = 'gpt-6-astra'; Effort = 'low' },
-    @{ Flags = @('-Model', 'gpt-6-sol', '-Effort', 'high'); Model = 'gpt-6-sol'; Effort = 'high' }
+    @{ Flags = @('-Model', 'gpt-6.2-sol', '-Effort', 'high'); Model = 'gpt-6.2-sol'; Effort = 'high' }
   )) {
     $explicit = Invoke-TestRun $script (@('-Dir', $workDir, '-Resume', $uuid) + $case.Flags + @('override'))
     $record = Read-Record

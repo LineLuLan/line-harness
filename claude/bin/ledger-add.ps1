@@ -13,6 +13,7 @@ param(
   [Parameter(Mandatory=$true)][ValidatePattern('\AL1:[0-9]+,L2:[0-9]+,L3:[0-9]+\z')][string]$Findings,
   [string[]]$RunIds = @(),
   [string]$SpecFile,
+  [switch]$NoClassify,
   [string]$RunsRoot = (Join-Path $env:USERPROFILE '.claude\state\runs'),
   [string]$Path = (Join-Path $env:USERPROFILE '.claude\state\review-ledger.log')
 )
@@ -22,7 +23,7 @@ $Tier = @('Skip','Standard-A','Standard-B','Important','Critical','Exploration')
 $Layer2 = $Layer2.ToLowerInvariant()
 $Type = $Type.ToLowerInvariant()
 foreach ($value in @($L1,$L2,$L3,$Note,$Worker,$Waiver)) {
-  if ($value -match '\A-(Tier|Layer2|L1|L2|L3|Note|Waiver|Worker|Type|FailRounds|Findings|RunIds|SpecFile|RunsRoot|Path)\z') { throw "Value '$value' is a parameter name: an empty argument was dropped. Omit -L2 instead of passing ''." }
+  if ($value -match '\A-(Tier|Layer2|L1|L2|L3|Note|Waiver|Worker|Type|FailRounds|Findings|RunIds|SpecFile|NoClassify|RunsRoot|Path)\z') { throw "Value '$value' is a parameter name: an empty argument was dropped. Omit -L2 instead of passing ''." }
 }
 # Intent: enforce Line's layer-2 requirement before any ledger write. Status: enforced with recorded waivers.
 # Next: supervisor installation. Blockers: none. Confidence: rejection and append regressions.
@@ -115,3 +116,18 @@ for ($attempt = 0; $attempt -lt 40; $attempt++) {
   break
 }
 Write-Output $line
+if ($SpecFile -and -not $NoClassify) {
+  # Intent: classification follows the durable ledger append. Status: best effort.
+  # Next: host packet smoke test. Blockers: none. Confidence: child success and failure fixtures.
+  $childExit = 1
+  try {
+    $last = & {
+      $ErrorActionPreference = 'Continue'
+      & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'review-classify.ps1') -SpecFile $SpecFile 2>&1
+    } | Select-Object -Last 1
+    $childExit = $LASTEXITCODE
+    if ($last) { Write-Output ([string]$last) }
+  } catch { $childExit = 1 }
+  if ($childExit) { Write-Output "ledger-add: classify skipped (exit $childExit)" }
+  exit 0
+}

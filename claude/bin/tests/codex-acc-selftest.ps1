@@ -24,7 +24,7 @@ function New-TestAuth([string]$Email) {
 }
 function Invoke-TestScript([string]$Script, [string[]]$Arguments) {
   # Intent: await the fake child before checking its account. Status: fixed. Next: host suite. Blockers: none. Confidence: sibling attached fixtures.
-  if ($Script -eq 'codex-do.ps1') { $Arguments = @('-Attached') + $Arguments }
+  if ($Script -eq 'codex-do.ps1') { $Arguments = @('-Attached', '-NoAclRepair') + $Arguments }
   $lines = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bin $Script) @Arguments 2>&1)
   return [pscustomobject]@{ Code = $LASTEXITCODE; Text = ($lines -join "`n") }
 }
@@ -182,7 +182,7 @@ foreach ($previous in @($null, 'caller-home')) {
   $env:CODEX_HOME = $previous
   try {
     # Intent: reach the fake child before checking restoration. Status: fixed. Next: host suite. Blockers: none. Confidence: existing restoration assertions.
-    if ($Mode -eq 'do') { & $Script -Attached -Dir $Fixture -Account work -SpecFile $SpecFile }
+    if ($Mode -eq 'do') { & $Script -Attached -NoAclRepair -Dir $Fixture -Account work -SpecFile $SpecFile }
     elseif ($Mode -eq 'review') { & $Script -Dir $Repo -Account work -SkipGates }
     else { & $Script run -Account work -- --help }
   } catch { if ($env:ACC_TEST_EXIT -eq '0') { throw } }

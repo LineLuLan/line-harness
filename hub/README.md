@@ -120,7 +120,11 @@ The box shows only the FIRST rule that fires, in this order (`actionBox` in `ser
 
 Order: a, h, b, f, c, g, d, e. Else "All clear" and the next quota reset. `evaluateRules()` returns every rule that fires (`actionBox()` shows the first).
 
-**Usage and routing cards (H8a).** Overview top: the live quotas of the current account (used, left, reset, hours left, pace, `forecast()` projection for Codex and Claude 7-day), other Codex accounts in their current period, and `routeAdvice()` - CLAUDE.md "Route by quota pace" as a pure function (Codex C1: pace > 1.0 or used >= 70; C2: pace > 1.3 or used >= 85; C3: used >= 95; Claude K1: 7-day pace > 1.2 or used >= 70; C3 (with K0 or K1) routes to Grok via codex-do auto, Critical to an Opus subagent, no quota stop rule for new packets; K1+C2 Standard-A and Standard-B stay on Sol - Line 2026-11-15: Standard never deferred; 5-hour >= 80 asks for /handoff). Early or unknown pace counts as under every pace threshold.
+**Usage and routing cards (H8a).** Overview shows the current account's quota, reset time, hours left and pace. It uses `forecast()` to project Codex and Claude 7-day usage. It also shows other Codex accounts in their current quota period.
+
+`routeAdvice()` applies the quota rules in CLAUDE.md. Codex reaches C1 at pace > 1.0 or usage >= 70%. It reaches C2 at pace > 1.3 or usage >= 85%. Claude reaches K1 at 7-day pace > 1.2 or usage >= 70%. At K1+C2, Standard-A and Standard-B stay on Sol. Early or unknown pace counts as under every pace threshold.
+
+At 95% weekly use on the active Codex account (C3), switch to the least-used account under 95%. If all accounts have reached 95%, tell Line. Use Opus workers and Fable for layer 2. At K1, ask Line before dispatching those workers. Claude 5-hour usage >= 80% calls for `/handoff`.
 
 **Desktop alerts (H8a).** After each sample, `sample-system.js` evaluates rules a, b, c, f, g, h (b from the fresh sample, the rest from a read-only DB connection) and toasts once per episode (again only after 15 min clear). Toasts are logged to `<system dir>/alerts.jsonl`; the System page lists the last 20. `LINE_HUB_NOTIFY=0` turns delivery off.
 

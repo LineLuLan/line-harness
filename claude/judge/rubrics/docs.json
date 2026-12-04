@@ -1,0 +1,60 @@
+{
+  "mode": "docs",
+  "criteria": [
+    {
+      "id": "C1",
+      "question": "Does the document lead with the answer?",
+      "weight": 2,
+      "anchors": {
+        "0": "The reader cannot find the answer.",
+        "1": "Background obscures or delays the answer.",
+        "2": "The opening states the answer.",
+        "3": "The opening gives the decision and the context needed to act."
+      }
+    },
+    {
+      "id": "C2",
+      "question": "Do claims carry evidence labels or sources?",
+      "weight": 3,
+      "anchors": {
+        "0": "Material claims lack evidence.",
+        "1": "Several material claims have weak or untraceable support.",
+        "2": "Material claims have evidence labels or sources.",
+        "3": "Each material claim has specific, traceable support and uncertainty is labeled."
+      }
+    },
+    {
+      "id": "C3",
+      "question": "Are sentences short and focused on one idea each?",
+      "weight": 2,
+      "anchors": {
+        "0": "Sentence structure prevents comprehension.",
+        "1": "Repeated long or overloaded sentences impede reading.",
+        "2": "Most sentences express one clear idea.",
+        "3": "Sentences consistently express one idea at an appropriate length."
+      }
+    },
+    {
+      "id": "C4",
+      "question": "Is the document free of filler phrases and emoji?",
+      "weight": 1,
+      "anchors": {
+        "0": "Filler or emoji dominates.",
+        "1": "Repeated filler or emoji distracts.",
+        "2": "The text is mostly direct with isolated filler.",
+        "3": "Every phrase contributes meaning and there are no emoji."
+      }
+    },
+    {
+      "id": "C5",
+      "question": "Does each part help the reader decide?",
+      "weight": 2,
+      "anchors": {
+        "0": "The material does not support a decision.",
+        "1": "Substantial content is irrelevant to the decision.",
+        "2": "Most content helps the reader choose or act.",
+        "3": "Each part supplies a necessary fact, tradeoff or action."
+      }
+    }
+  ]
+}

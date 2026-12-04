@@ -84,11 +84,27 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'packet-lint.ps1')
 # Intent: K6b - reuse the K6a engine decision when the library is installed. A review copy without it stays on Codex. Status: K6b. Next: none. Blockers: none. Confidence: missing-lib fixture.
 $script:grokEngineReady = $false
+. (Join-Path $PSScriptRoot 'grok-gate.ps1')
 $grokEngineLib = Join-Path $PSScriptRoot 'grok-engine-lib.ps1'
-if (Test-Path -LiteralPath $grokEngineLib -PathType Leaf) {
-  . $grokEngineLib
-  $script:grokEngineReady = $true
-}
+try {
+  if (Test-Path -LiteralPath $grokEngineLib -PathType Leaf) {
+    . $grokEngineLib
+    $script:grokEngineReady = $true
+  }
+} catch { $script:grokEngineReady = $false }
+# 2026-12-03: use one grok.enabled snapshot for the early and late review decisions.
+$reviewStateDir = Get-GrokStateDir
+$grokEnabled = (Test-GrokEnabled -StateDir $reviewStateDir) -and $script:grokEngineReady
+# Intent: Load the paired quality checks from this wrapper's folder. Status: optional. Next: calibration. Blockers: none. Confidence: Q12.
+$qualityLib = Join-Path $PSScriptRoot 'finding-tests-lib.ps1'
+$qualityReady = $false
+try {
+  if ((Test-Path -LiteralPath $qualityLib -PathType Leaf) -and
+      (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'code-slop-lib.ps1') -PathType Leaf)) {
+    . $qualityLib
+    $qualityReady = $true
+  }
+} catch { $qualityReady = $false }
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 # Decode git/npm stdout as UTF-8: with the console code page, Vietnamese diff lines reached the reviewer as
 # mojibake and were reported as broken fixtures (WP2 review 2026-10-25).
@@ -116,6 +132,10 @@ function Write-Gate([string]$Name, [string]$Status, [string]$Reason) {
   Write-Result "GATE ${Name}: $Status ($Reason)"
   if ($Status -eq 'FAIL') { $script:gatesFailed = $true }
 }
+# Intent: Locate the review log and its sibling findings log. Status: shared path. Next: calibration. Blockers: none. Confidence: isolated log fixtures.
+function Get-ReviewLogPath {
+  if ($env:CODEX_REVIEW_LOG) { [IO.Path]::GetFullPath($env:CODEX_REVIEW_LOG) } else { Join-Path $env:USERPROFILE '.claude\state\reviews.jsonl' }
+}
 function Write-ReviewLog {
   # Intent: record review outcomes for Line without retaining diff/prompt or diagnostic echoes.
   # Status: mode and coverage are explicit; gates-only has no model attribution. Next: install. Blockers: none.
@@ -123,7 +143,7 @@ function Write-ReviewLog {
   $reviewUtc = [DateTime]::UtcNow.ToString('o')
   $path = $null
   try {
-    $path = if ($env:CODEX_REVIEW_LOG) { [IO.Path]::GetFullPath($env:CODEX_REVIEW_LOG) } else { Join-Path $env:USERPROFILE '.claude\state\reviews.jsonl' }
+    $path = Get-ReviewLogPath
     $findings = @((Get-ReviewFindings -Text $reviewAnswer).Findings | Select-Object severity, location, title)
     $entry = [ordered]@{
       utc = $reviewUtc; dir = $Dir; specFile = $SpecFile
@@ -176,7 +196,7 @@ function Write-ReviewFindingsLog {
       }
       foreach ($gate in $failedGates) {
         # Intent: classify syntax failures without changing finding shape. Status: mapped. Next: install. Blockers: none. Confidence: JSONL fixtures.
-        $category = if ($gate -eq 'psparse') { 'ps51-traps' } elseif ($gate -in @('typecheck','lint')) { 'formatter-lint' } else { 'fixture-secret' }
+        $category = if ($gate -eq 'paths') { 'real-path' } elseif ($gate -eq 'psparse') { 'ps51-traps' } elseif ($gate -in @('typecheck','lint')) { 'formatter-lint' } else { 'fixture-secret' }
         New-FindingFact -Utc $Utc -IdSeed ([string]$index) -Source 'codex-review' -Layer 1 `
           -Severity 'P2' -Category $category -Title "$gate gate failed" -Dir $Dir -SpecFile $SpecFile -SpecSha $specSha -RunId $runId
         $index++
@@ -457,6 +477,52 @@ function Invoke-NpmGate([string]$Name, [string]$Command, [string[]]$Arguments) {
   } catch { Write-Gate $Name 'FAIL' "$Command could not complete" }
 }
 
+# Intent: Calibrate both checks on the scoped diff. Status: warn only. Next: Line reviews the counts. Blockers: none. Confidence: Q1-Q16.
+function Write-QualityGates([string]$Diff, [string]$SpecFullPath) {
+  $skipReason = 'library not found'
+  if ($qualityReady) {
+    try {
+      $rows = @(ConvertFrom-UnifiedDiff -Text $Diff)
+      $skipReason = $null
+    } catch { $skipReason = "check error: $($_.Exception.GetType().FullName)" }
+  }
+  if ($skipReason) {
+    Write-Gate 'slop' 'SKIP' $skipReason
+    Write-Gate 'findingtests' 'SKIP' $skipReason
+    return
+  }
+
+  # Intent: Report only error locations. Status: bounded output. Next: calibration. Blockers: none. Confidence: Q1/Q2/Q15.
+  try {
+    $findings = @(Get-CodeSlopFindings -Rows $rows)
+    $errors = @($findings | Where-Object { $_.Level -ceq 'ERROR' })
+    $status = if ($errors.Count) { 'WARN' } else { 'PASS' }
+    Write-Gate 'slop' $status "$($errors.Count) error(s), $($findings.Count - $errors.Count) warning(s)"
+    foreach ($item in ($errors | Select-Object -First 10)) {
+      Write-Result "SLOP ERROR $($item.Rule) $($item.File):$($item.Line)"
+    }
+  } catch { Write-Gate 'slop' 'SKIP' "check error: $($_.Exception.GetType().FullName)" }
+
+  # Intent: Check added test tags for this packet's finding ids. Status: warn only. Next: calibration. Blockers: none. Confidence: Q3-Q11/Q16.
+  try {
+    if (-not $SpecFullPath) { Write-Gate 'findingtests' 'SKIP' 'no -SpecFile'; return }
+    $path = Join-Path (Split-Path -Parent (Get-ReviewLogPath)) 'findings.jsonl'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Write-Gate 'findingtests' 'SKIP' 'no findings file'; return }
+    try { $required = Get-FindingIdsForSpec -Path $path -Dir $script:workDir -SpecFile $SpecFullPath }
+    catch [IO.IOException] { Write-Gate 'findingtests' 'SKIP' 'findings file unreadable'; return }
+    $total = $required.Ids.Length
+    if (-not $total) { Write-Gate 'findingtests' 'SKIP' 'no P0/P1 findings for this packet'; return }
+    $tags = Get-FindingTestTags -Rows $rows
+    $statuses = @(Get-FindingTestStatus -Ids $required.Ids -Tags $tags)
+    $missing = @($statuses | Where-Object { $_.Status -ceq 'MISSING' })
+    $suffix = if ($required.BadLines) { "; $($required.BadLines) bad line(s) skipped" } else { '' }
+    if ($missing.Count) {
+      Write-Gate 'findingtests' 'WARN' "$($missing.Count) of $total finding(s) without a tagged test$suffix"
+      foreach ($item in ($missing | Select-Object -First 10)) { Write-Result "finding:$($item.Id) MISSING" }
+    } else { Write-Gate 'findingtests' 'PASS' "$total of $total finding(s) tagged$suffix" }
+  } catch { Write-Gate 'findingtests' 'SKIP' "check error: $($_.Exception.GetType().FullName)" }
+}
+
 function Get-ReviewDiff([string]$RepoRoot) {
   $gitPrefix = @('-C', $repoRoot, '-c', 'core.quotePath=false')
   $diffOptions = @('--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/')
@@ -589,17 +655,18 @@ function Invoke-Main {
   $engineArguments = $null
   $engineMode = $null
   $script:engineMessagesSent = $false
+  # 2026-12-03: grok.enabled applies to an explicit Grok review even with -SkipModel.
+  if ($script:reviewBound.ContainsKey('Engine') -and $Engine -eq 'grok' -and -not $grokEnabled) {
+    Write-Result (Format-GrokHiddenMessage -StateDir $reviewStateDir)
+    return 2
+  }
   if (-not $SkipModel) {
     # Intent: K6b - mirror codex-do: a manual grok (flag, env, or engine.txt) skips Codex accounts; auto resolves the account, then that account's cache. -SkipModel never enters. Status: K6b. Next: none. Blockers: none. Confidence: account and missing-lib fixtures.
-    if (-not $script:grokEngineReady -and $script:reviewBound.ContainsKey('Engine') -and $Engine -eq 'grok') {
-      Write-Result 'VERDICT: UNKNOWN (grok engine library not found)'
-      return 3
-    }
     $manualGrok = $false
     if ($script:grokEngineReady) {
-      $reviewStateDir = if ($env:CODEX_DO_STATE_DIR) { [IO.Path]::GetFullPath($env:CODEX_DO_STATE_DIR) } else { Join-Path $env:USERPROFILE '.claude\state' }
       $reviewOntology = if ($env:ULTRATHINK_ONTOLOGY) { $env:ULTRATHINK_ONTOLOGY } else { Join-Path $PSScriptRoot '..\ontology\harness.ontology.json' }
       $engineArguments = @{
+        GrokEnabled = $grokEnabled
         Explicit = $(if ($script:reviewBound.ContainsKey('Engine')) { $Engine } else { '' })
         EnvValue = $env:CODEX_DO_ENGINE
         FileValue = (Read-DispatchEngineFile -StateDir $reviewStateDir)
@@ -641,7 +708,7 @@ function Invoke-Main {
   Push-Location -LiteralPath $workDir
   try {
     if ($SkipGates) {
-      foreach ($name in @('typecheck', 'lint', 'psparse', 'secrets', 'console')) { Write-Gate $name 'SKIP' '-SkipGates' }
+      foreach ($name in @('typecheck', 'lint', 'psparse', 'secrets', 'console', 'slop', 'findingtests')) { Write-Gate $name 'SKIP' '-SkipGates' }
     } else {
       $package = $null
       $badPackage = $false
@@ -663,8 +730,17 @@ function Invoke-Main {
       else { Write-Gate 'lint' 'SKIP' 'no lint script' }
     }
     # Command gates may generate or fix files. Scan and review their resulting diff.
+    # Intent: preserve explicit scope across PowerShell -File binding. Status: caller-only split. Confidence: child-process scope tests.
+    # Explicit pathspecs containing a comma are not supported.
+    $callerSuppliedPaths = $script:reviewBound.ContainsKey('Paths')
+    if ($callerSuppliedPaths) {
+      $Paths = @(foreach ($part in ($Paths -split ',')) {
+        $trimmed = $part.Trim()
+        if ($trimmed.Length) { $trimmed }
+      })
+    }
     # Intent: default to packet scope without silently reviewing nothing. Status: guarded fallback. Next: install. Blockers: none. Confidence: scope regressions.
-    if ($specFullPath -and -not $Paths.Count -and -not $AllPaths) {
+    elseif ($specFullPath -and -not $AllPaths) {
       $Paths = @(Get-PacketFilePaths -Text (Get-Content -Raw -LiteralPath $specFullPath -Encoding UTF8) -RepoRoot $repoRoot)
       if (-not $Paths.Count) { Write-Result 'PATHS FROM PACKET: none found; reviewing the whole diff' }
       else {
@@ -673,6 +749,15 @@ function Invoke-Main {
           $Paths = @()
           Write-Result 'PATHS FROM PACKET: matched 0 changed files; reviewing the whole diff'
         }
+      }
+    }
+    # An explicitly empty list selects nothing, while Git treats an empty pathspec list as unscoped.
+    if ($callerSuppliedPaths -and ($Paths.Count -eq 0 -or @(Get-ChangedFileNames $repoRoot $Paths).Count -eq 0)) {
+      $changedCount = @(Get-ChangedFileNames $repoRoot @()).Count
+      if ($changedCount -gt 0) {
+        Write-Gate 'paths' 'FAIL' "-Paths matched 0 of $changedCount changed file(s)"
+        Write-Result 'VERDICT: FAIL (paths matched nothing)'
+        return 1
       }
     }
     $diff = Get-ReviewDiff $repoRoot
@@ -727,6 +812,7 @@ function Invoke-Main {
       else { Write-Gate 'secrets' 'PASS' 'no matching added lines' }
       if ($consoleHits.Count) { Write-Gate 'console' 'FAIL' "$($consoleHits.Count) added lines"; $consoleHits | ForEach-Object { Write-Result $_ } }
       else { Write-Gate 'console' 'PASS' 'no console.log additions' }
+      Write-QualityGates -Diff $diff -SpecFullPath $specFullPath
     }
   } finally { Pop-Location }
   if ($gatesFailed) { Write-Result 'VERDICT: FAIL (gates)'; return 1 }

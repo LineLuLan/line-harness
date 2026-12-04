@@ -129,6 +129,19 @@ Assert-True ($result.ok -and $result.warnings[0] -match 'Unknown TYPE') 'unknown
 Assert-True ((Test-Packet $packet -Ontology (Join-Path $PSScriptRoot 'fixtures/missing-ontology.json')).ok) 'missing ontology skips lesson checks'
 $folder = New-TestFolder
 try {
+  $repoFile = Join-Path $folder 'repo-lessons.json'
+  [IO.File]::WriteAllText($repoFile, '{"families":[],"lessons":{"demo (api)":[{"id":"resolve-conflicts","rule":"Check local conflicts.","evidence":[]}]}}')
+  $generator = Join-Path $PSScriptRoot '..\bin\packet-pitfalls.ps1'
+  $block = @(& $generator -Tier Important -Type config -Ontology $ontology -StateDir $folder -Dir 'demo (api)')
+  $result = Test-Packet ($packet + "`n" + ($block -join "`n")) -Ontology $ontology
+  Assert-True ($block -ccontains 'REPO PITFALLS (demo (api)):' -and $block -ccontains '- [resolve-conflicts] Check local conflicts.' -and
+    $result.ok -and $result.warnings.Count -eq 0) 'full generated global and advisory repo sections pass'
+  $repoOnly = $packet + "`n" + (($block | Where-Object { $_ -cne '- [resolve-conflicts] Resolve conflicting requirements.' }) -join "`n")
+  $message = 'KNOWN PITFALLS missing certified lesson [resolve-conflicts].'
+  $result = Test-Packet $repoOnly -Ontology $ontology
+  Assert-True (-not $result.ok -and $result.errors -contains $message) 'Important rejects a certified id found only in repo pitfalls'
+  $result = Test-Packet ($repoOnly.Replace('Important','Standard-B')) -Ontology $ontology
+  Assert-True ($result.ok -and $result.warnings -contains $message) 'Standard-B warns for a certified id found only in repo pitfalls'
   $file = Join-Path $folder 'ontology.json'
   [IO.File]::WriteAllText($file, '{}')
   Assert-True ((Test-Packet $packet -Ontology $file).ok) 'missing lessons block skips checks'

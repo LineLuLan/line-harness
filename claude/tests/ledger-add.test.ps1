@@ -56,10 +56,10 @@ try {
   New-FakeRun '20261101-060000-aaa5' $now.AddHours(-4) "GOAL: other`n" $null          # stdin mismatch
   $linkPath = Join-Path $fixture 'link.log'
   $link = $params.Clone(); $link.Path = $linkPath
-  $linked = & $writer @link -SpecFile $spec -RunsRoot $runsRoot
+  $linked = & $writer @link -SpecFile $spec -RunsRoot $runsRoot -NoClassify
   $base = (Get-Date -Format yyyy-MM-dd) + '|Important|yes|0|1|0|Line fixture|worker=fixture-model|type=review|fail_rounds=1|findings=L1:0,L2:1,L3:0'
   Assert-True ($linked -ceq ($base + '|runs=20261101-090000-aaa2,20261101-100000-aaa1')) 'hash + stdin fallback matches sorted by start, old and mismatched ignored'
-  $explicit = & $writer @link -SpecFile $spec -RunsRoot $runsRoot -RunIds x1
+  $explicit = & $writer @link -SpecFile $spec -RunsRoot $runsRoot -RunIds x1 -NoClassify
   Assert-True ($explicit -ceq ($base + '|runs=x1')) 'explicit -RunIds wins over -SpecFile'
   $plain = & $writer @link
   Assert-True ($plain -ceq $base) 'line format unchanged without -SpecFile'
@@ -69,16 +69,32 @@ try {
   # Intent: reject unmatched specs before mutation. Status: regression. Next: install. Blockers: none. Confidence: exact bytes and child exit.
   $beforeNoMatch = [Convert]::ToBase64String([IO.File]::ReadAllBytes($linkPath))
   $message = ''
-  try { & $writer @link -SpecFile $lone -RunsRoot $runsRoot | Out-Null } catch { $message = $_.Exception.Message }
+  try { & $writer @link -SpecFile $lone -RunsRoot $runsRoot -NoClassify | Out-Null } catch { $message = $_.Exception.Message }
   Assert-True ($message -ceq 'ledger-add: no codex-do run matched the spec; pass -RunIds, or omit -SpecFile and say why in -Note') 'no match throws exact guidance'
   Assert-True ([Convert]::ToBase64String([IO.File]::ReadAllBytes($linkPath)) -ceq $beforeNoMatch) 'no match leaves existing ledger bytes unchanged'
   $errFile = Join-Path $fixture 'stderr.txt'
   $outFile = Join-Path $fixture 'stdout.txt'
   $noMatchPath = Join-Path $fixture 'nomatch.log'
-  $argList = @('-NoProfile','-ExecutionPolicy','Bypass','-File',$writer,'-Tier','Important','-Layer2','yes','-L1','0','-L2','1','-L3','0','-Note','Line fixture','-Worker','fixture-model','-Type','review','-FailRounds','1','-Findings','L1:0,L2:1,L3:0','-Path',$noMatchPath,'-SpecFile',$lone,'-RunsRoot',$runsRoot)
+  $argList = @('-NoProfile','-ExecutionPolicy','Bypass','-File',$writer,'-Tier','Important','-Layer2','yes','-L1','0','-L2','1','-L3','0','-Note','Line fixture','-Worker','fixture-model','-Type','review','-FailRounds','1','-Findings','L1:0,L2:1,L3:0','-Path',$noMatchPath,'-SpecFile',$lone,'-RunsRoot',$runsRoot,'-NoClassify')
   $proc = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList ($argList | ForEach-Object { '"' + $_ + '"' }) -NoNewWindow -Wait -PassThru -RedirectStandardError $errFile -RedirectStandardOutput $outFile
   $errText = [IO.File]::ReadAllText($errFile)
   Assert-True ($proc.ExitCode -ne 0 -and $errText -match 'no codex-do run matched the spec') 'no match: terminating error on stderr, nonzero exit'
   Assert-True (-not (Test-Path -LiteralPath $noMatchPath)) 'no match: no ledger created'
+  # Use a sibling script in a fixture installation to observe the ledger before the child returns.
+  $localWriter = Join-Path $fixture 'ledger-add.ps1'
+  Copy-Item -LiteralPath $writer -Destination $localWriter
+  $child = Join-Path $fixture 'review-classify.ps1'
+  [IO.File]::WriteAllText($child, @'
+param([string]$SpecFile)
+'child start'
+if ((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'link.log') -Tail 1) -notmatch '\|runs=x1$') { exit 8 }
+"child received $SpecFile"
+'@)
+  $output = @(& $localWriter @link -RunIds x1 -SpecFile $spec)
+  Assert-True ($LASTEXITCODE -eq 0 -and $output.Count -eq 2 -and $output[0] -ceq "$base|runs=x1" -and $output[1] -ceq "child received $spec") 'child sees committed line and same packet, only last child line printed'
+  [IO.File]::WriteAllText($child, '[Console]::Error.WriteLine("fixture error"); exit 3')
+  $beforeFailure = [IO.File]::ReadAllText($linkPath)
+  $output = @(& $localWriter @link -RunIds x1 -SpecFile $spec)
+  Assert-True ($LASTEXITCODE -eq 0 -and $output[-1] -ceq 'ledger-add: classify skipped (exit 3)' -and [IO.File]::ReadAllText($linkPath) -ceq ($beforeFailure + "$base|runs=x1`n")) 'failed child leaves ledger append and success exit intact'
 } finally { Remove-TestFolder $fixture }
 Complete-Tests

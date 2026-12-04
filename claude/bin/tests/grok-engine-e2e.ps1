@@ -3,6 +3,9 @@
 # Intent: exercise the actual durable wrapper for Line. Status: supervisor host check. Next: run outside sandbox. Blockers: WMI. Confidence: asserts real artifacts and original working-tree state.
 $ErrorActionPreference = 'Stop'
 $bin = Split-Path -Parent $PSScriptRoot
+. (Join-Path $bin 'grok-gate.ps1')
+# 2026-12-03: inspect inherited grok.enabled before creating any suite fixtures.
+if (-not (Test-GrokEnabled -StateDir (Get-GrokStateDir))) { Write-Host 'SKIP (Grok hidden)'; exit 0 }
 $source = Split-Path -Parent (Split-Path -Parent $bin)
 . (Join-Path $bin 'grok-engine-lib.ps1')
 . (Join-Path $PSScriptRoot 'fixtures/dispatch-packet.ps1')
@@ -34,6 +37,8 @@ try {
   $env:GROK_DO_BIN = Join-Path $PSScriptRoot 'fixtures/fake-grok.cmd'
   $env:CODEX_DO_NOTIFY = '0'
   New-Item -ItemType Directory -Path $fixture | Out-Null
+  [void][IO.Directory]::CreateDirectory($env:CODEX_DO_STATE_DIR)
+  $grokMarker = Join-Path $env:CODEX_DO_STATE_DIR 'grok.enabled'
   $repo = Join-Path $fixture 'original repo'
   [void](Invoke-GrokGit -Dir $source -Arguments @('clone','--shared','--quiet','--', $source, $repo))
   [void](Invoke-GrokGit -Dir $repo -Arguments @('config','core.autocrlf','false'))
@@ -41,6 +46,7 @@ try {
   $baseText = [IO.File]::ReadAllText($tracked).Replace("`r`n", "`n") + "`nLine's earlier change`n"
   Write-HostFixture (Join-Path $repo 'notes with space.txt') 'earlier notes'
   foreach ($scenario in @('applied','conflict','cancel','observer-gone')) {
+    Write-HostFixture $grokMarker 'enabled'
     Write-HostFixture $tracked $baseText
     if (Test-Path -LiteralPath (Join-Path $repo 'a.txt')) { [IO.File]::Delete((Join-Path $repo 'a.txt')) }
     $spec = Join-Path $fixture "$scenario.txt"
@@ -66,6 +72,10 @@ try {
     Assert-Host ([IO.File]::ReadAllText($tracked) -ceq $baseText -and -not (Test-Path -LiteralPath (Join-Path $repo 'a.txt'))) "$scenario original unchanged during run"
     $busy = Invoke-HostDispatcher @('-Engine','grok','-NoRamCheck','-Dir',$repo,'-SpecFile',$spec)
     Assert-Host ($busy.Code -eq 3) "$scenario original Dir lock refuses overlap"
+    # 2026-12-03: removing grok.enabled affects the next launch while this wrapper stays manageable.
+    [IO.File]::Delete($grokMarker)
+    $hidden = Invoke-HostDispatcher @('-Engine','grok','-NoRamCheck','-Dir',$repo,'-SpecFile',$spec)
+    Assert-Host ($hidden.Code -eq 2 -and $hidden.Text -ceq (Format-GrokHiddenMessage -StateDir $env:CODEX_DO_STATE_DIR)) "$scenario next launch sees hidden marker"
     if ($scenario -eq 'cancel') {
       $cancelled = Invoke-HostDispatcher @('-Cancel',$meta.runId)
       Assert-Host ($cancelled.Code -eq 0 -and $cancelled.Text.Contains($meta.worktreeDir)) 'cancel reports preserved worktree'
@@ -90,6 +100,10 @@ try {
       $status = Invoke-HostDispatcher @('-Status')
       $expectedState = if ($expected) { 'failed 77' } else { 'done' }
       Assert-Host ($status.Code -eq 0 -and $status.Text.Contains($expectedState)) "$scenario status"
+      if ($scenario -eq 'applied') {
+        $undo = Invoke-HostDispatcher @('-Undo',$meta.runId)
+        Assert-Host ($undo.Code -eq 0 -and [IO.File]::ReadAllText($tracked) -ceq $baseText -and -not [IO.File]::Exists((Join-Path $repo 'a.txt'))) 'hidden Grok run can be undone'
+      }
       Wait-HostCondition { [IO.File]::ReadAllText((Join-Path $env:CODEX_DO_STATE_DIR 'runs/notify.log')).Contains("|$($meta.runId)|") } "$scenario notification"
     }
     if (-not $process.HasExited) { Assert-Host ($process.WaitForExit(15000)) "$scenario observer ended" }

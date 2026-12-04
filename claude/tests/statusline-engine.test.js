@@ -40,7 +40,7 @@ test('engine suffix: manual codex, manual grok, auto grok, and nothing for auto 
   const hot = { weekly: { usedPercent: 96, resetsAt: future } };
   const cool = { weekly: { usedPercent: 40, resetsAt: future } };
   assert.equal(plain(engineSuffix('grok\n', null, 95, now)), ' · engine: grok (manual)');
-  assert.equal(plain(engineSuffix('codex', hot, 95, now)), ' · engine: codex (manual)');
+  assert.equal(engineSuffix('codex', hot, 95, now), '');
   assert.equal(plain(engineSuffix('auto\n', hot, 95, now)), ' · engine: grok (auto)');
   assert.equal(plain(engineSuffix(null, hot, 95, now)), ' · engine: grok (auto)');
   assert.equal(engineSuffix(null, cool, 95, now), '');
@@ -55,23 +55,34 @@ test('cache suffix is empty for the main home and a SHA-256 prefix otherwise', (
   assert.equal(codexCacheSuffix(home, 'C:\\h\\.codex'), expected);
 });
 
-// Real renderer with TEMP/TMP/USERPROFILE overrides (as statusline-pace.test.js); fresh caches so no background refresh starts.
+// Real renderer with isolated homes and caches. Observe refresh requests in stale-cache cases.
 test('real statusline shows the engine suffix and never fails on missing files', () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'statusline-engine-'));
   const cache = path.join(temp, 'ultrathink-status');
   const state = path.join(temp, 'state');
-  const env = { ...process.env, USERPROFILE: temp, HOME: temp, TEMP: temp, TMP: temp,
+  const env = { ...process.env, USERPROFILE: temp, HOME: temp, TEMP: temp, TMP: temp, TMPDIR: temp,
     CODEX_ACC_MAIN_HOME: path.join(temp, 'codex'), CODEX_ACC_ROOT: path.join(temp, 'accounts'),
     CODEX_DO_STATE_DIR: state, ULTRATHINK_TRAIL_OVERRIDE: path.join(temp, 'trail'),
     ULTRATHINK_ONTOLOGY: path.resolve(__dirname, '../ontology/harness.ontology.json'), CODEX_DO_ENGINE: 'grok',
-    GROK_HOME: path.join(temp, 'grok') };
+    GROK_HOME: path.join(temp, 'grok'), BAO_CODEX_STATE: path.join(state, 'bao-codex.json') };
   const write = (name, value) => fs.writeFileSync(path.join(cache, name), JSON.stringify(value));
   const input = fs.readFileSync(path.join(__dirname, 'fixtures/statusline-input.json'), 'utf8');
-  const render = () => {
-    const result = spawnSync(process.execPath, [statusline], { env, input, encoding: 'utf8' });
+  const render = (expectRefresh) => {
+    const args = [];
+    if (expectRefresh !== undefined) {
+      const probe = `
+        import cp from 'node:child_process';
+        cp.spawn = (_, args) => {
+          console.error(args[1]);
+          return { unref() {} };
+        };
+      `;
+      args.push('--import', 'data:text/javascript,' + encodeURIComponent(probe));
+    }
+    const result = spawnSync(process.execPath, [...args, statusline], { cwd: env.CODEX_ACC_MAIN_HOME, env, input, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stderr, '');
-    return plain(result.stdout).split('\n').find(line => line.includes('codex') && line.includes('⚡')) || '';
+    assert.equal(result.stderr.trimEnd(), expectRefresh ? '--refresh' : '');
+    return plain(result.stdout);
   };
   try {
     fs.mkdirSync(cache);
@@ -79,17 +90,37 @@ test('real statusline shows the engine suffix and never fails on missing files',
     fs.mkdirSync(state);
     write('accounts.json', { claude: 'fixture', codex: 'fixture' });
     write('anthropic-usage.json', {});
-    write('grok-usage.json', { loggedIn: false, ts: Date.now() });
+    write('grok-usage.json', { loggedIn: true, email: 'fixture@example.test', ts: Date.now() });
     const codexCache = path.join(cache, 'codex-usage.json');
     write('codex-usage.json', { weekly: { left: 4, usedPercent: 96, resetsAt: (Date.now() + 2 * 24 * hour) / 1000 } });
-    assert.match(render(), /engine: grok \(auto\)$/);
-    fs.writeFileSync(path.join(state, 'engine.txt'), 'codex\n');
-    assert.match(render(), /engine: codex \(manual\)$/);
-    fs.writeFileSync(path.join(state, 'engine.txt'), 'grok\n');
+    const engine = path.join(state, 'engine.txt');
+    const marker = path.join(state, 'grok.enabled');
+    fs.writeFileSync(engine, 'grok\n');
+    const hidden = render();
+    assert.match(hidden, /claude fixture/);
+    assert.match(hidden, /codex fixture .*wk .*4%/);
+    assert.doesNotMatch(hidden, /grok/i);
+    fs.writeFileSync(marker, 'Enabled');
+    assert.doesNotMatch(render(), /grok/i);
+    fs.writeFileSync(marker, 'enabled');
+    const enabled = render();
+    assert.match(enabled, /grok fixture@example\.test$/m);
+    assert.match(enabled, /codex fixture .*engine: grok \(manual\)$/m);
+    fs.rmSync(engine);
+    fs.rmSync(marker);
+    assert.doesNotMatch(render(), /grok/i, 'auto at 96% also stays hidden');
+    fs.rmSync(path.join(cache, 'grok-usage.json'));
+    render(false);
+    fs.writeFileSync(marker, 'enabled');
+    assert.match(render(true), /engine: grok \(auto\)$/m);
+    write('grok-usage.json', { loggedIn: false, ts: Date.now() });
+    fs.writeFileSync(engine, 'codex\n');
+    assert.doesNotMatch(render(), /engine:/);
+    fs.writeFileSync(engine, 'grok\n');
     fs.rmSync(codexCache);
-    assert.match(render(), /engine: grok \(manual\)$/);
-    fs.rmSync(path.join(state, 'engine.txt'));
-    const bare = render();
+    assert.match(render(true), /engine: grok \(manual\)$/m);
+    fs.rmSync(engine);
+    const bare = render(true);
     assert.doesNotMatch(bare, /engine:/, 'missing engine.txt and cache: no suffix (CODEX_DO_ENGINE is not shown)');
     write('codex-usage.json', { weekly: { left: 60, usedPercent: 40, resetsAt: (Date.now() + 2 * 24 * hour) / 1000 } });
     assert.doesNotMatch(render(), /engine:/, 'auto -> codex: no suffix');

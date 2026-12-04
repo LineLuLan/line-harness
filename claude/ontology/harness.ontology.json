@@ -407,6 +407,72 @@
         "2bf76ae764a8b87e"
       ],
       "added": "2026-11-15"
+    },
+    {
+      "id": "distinguish-the-wrong-result",
+      "category": "missing-criterion",
+      "rule": "For each computed result, name one plausible wrong implementation and use a fixture whose hand-calculated expected value differs under that implementation.",
+      "appliesTo": {
+        "types": [
+          "collector",
+          "ui",
+          "other"
+        ],
+        "tiers": [
+          "*"
+        ]
+      },
+      "status": "certified",
+      "evidence": [
+        "c91a0f3bb15d45d8",
+        "ffe1d97e2b037df3",
+        "d36e4d85b9a4a2ff"
+      ],
+      "added": "2026-12-04"
+    },
+    {
+      "id": "refusal-own-row",
+      "category": "missing-criterion",
+      "rule": "Give each refusal, fallback, and recovery path its own test row with the starting state, the trigger, the expected outcome, and the state that must survive.",
+      "appliesTo": {
+        "types": [
+          "collector",
+          "ui",
+          "other"
+        ],
+        "tiers": [
+          "*"
+        ]
+      },
+      "status": "certified",
+      "evidence": [
+        "eafb8bb5b10d7514",
+        "96bd4b77f4289185",
+        "b2da107b6f47deea"
+      ],
+      "added": "2026-12-04"
+    },
+    {
+      "id": "test-competing-inputs",
+      "category": "missing-criterion",
+      "rule": "For each precedence rule, add a test row where both inputs apply with different values and assert which one wins in every supported mode.",
+      "appliesTo": {
+        "types": [
+          "collector",
+          "ui",
+          "other"
+        ],
+        "tiers": [
+          "*"
+        ]
+      },
+      "status": "certified",
+      "evidence": [
+        "c18dc7e0039778be",
+        "98f1f3fd7c3556cd",
+        "e4728a81cbfc9dd7"
+      ],
+      "added": "2026-12-04"
     }
   ],
   "metrics": {
@@ -582,8 +648,111 @@
         "id": "handoff",
         "file": "~/.handoff/handoff-<date>-<time>.md",
         "producedBy": "supervisor"
+      },
+      {
+        "id": "research",
+        "file": "~/.claude/state/research.jsonl",
+        "producedBy": "research-add.ps1",
+        "fields": [
+          "kind",
+          "id",
+          "utc",
+          "text",
+          "decision",
+          "tags",
+          "status",
+          "questionId",
+          "url",
+          "path",
+          "title",
+          "published",
+          "label",
+          "sourceIds",
+          "confidence",
+          "checked"
+        ]
       }
-    ]
+    ],
+    "research": {
+      "staleAfterDays": 60,
+      "question": {
+        "required": [
+          "kind",
+          "id",
+          "utc",
+          "text",
+          "decision",
+          "tags",
+          "status"
+        ],
+        "enums": {
+          "status": [
+            "open",
+            "answered",
+            "dropped"
+          ]
+        }
+      },
+      "source": {
+        "required": [
+          "kind",
+          "id",
+          "utc",
+          "questionId",
+          "title",
+          "published",
+          "label"
+        ],
+        "oneOf": [
+          "url",
+          "path"
+        ],
+        "enums": {
+          "label": [
+            "read",
+            "cited",
+            "located",
+            "contradicted",
+            "not-found"
+          ]
+        }
+      },
+      "claim": {
+        "required": [
+          "kind",
+          "id",
+          "utc",
+          "questionId",
+          "text",
+          "sourceIds",
+          "confidence",
+          "checked"
+        ],
+        "enums": {
+          "confidence": [
+            "high",
+            "medium",
+            "low"
+          ]
+        }
+      },
+      "status": {
+        "required": [
+          "kind",
+          "id",
+          "utc",
+          "questionId",
+          "status"
+        ],
+        "enums": {
+          "status": [
+            "open",
+            "answered",
+            "dropped"
+          ]
+        }
+      }
+    }
   },
   "quota": {
     "paceDefinition": "pace = used % / % of the window elapsed; ignored in the first 5% of a window",
@@ -619,8 +788,8 @@
       {
         "id": "C3",
         "test": "used >= codexUsed3",
-        "route": "First switch to the least-used Codex account under {codexUsed3}% and keep normal routing. All accounts >= {codexUsed3}%: no Codex; Opus subagent workers; layer 2 = Fable subagent; tell Line. No automatic Grok: Grok workers and Grok reviews (`-Engine grok`) only when Line asks; then ledger `worker=grok-4.7-build-fast`.",
-        "source": "Line 2026-11-30",
+        "route": "First switch to the least-used Codex account under {codexUsed3}% and keep normal routing. All accounts >= {codexUsed3}%: no Codex; Opus subagent workers; layer 2 = Fable subagent; tell Line.",
+        "source": "Line 2026-12-03",
         "label": "Used >= {codexUsed3}%"
       }
     ],
@@ -641,9 +810,9 @@
       {
         "id": "STOP",
         "test": "C3 and K1",
-        "text": "Stop dispatching and ask Line (Opus workers, or Grok if Line asks).",
-        "source": "Line 2026-11-30",
-        "bullet": "All Codex accounts >= {codexUsed3}% while the Claude rule is active: stop dispatching and ask Line (Opus workers, or Grok if Line asks)."
+        "text": "Stop dispatching and ask Line (Opus workers).",
+        "source": "Line 2026-12-03",
+        "bullet": "All Codex accounts >= {codexUsed3}% while the Claude rule is active: stop dispatching and ask Line (Opus workers)."
       },
       {
         "id": "K5",
@@ -680,8 +849,7 @@
       "explore": "Claude Explore subagent",
       "fable": "Fable subagent",
       "l2astra": "gpt-6.2-astra",
-      "grok": "grok-4.7-build-fast xhigh (codex-do auto)",
-      "grokImp": "grok-4.7-build-fast xhigh; Critical: Opus subagent"
+      "acctSwitch": "Switch Codex account (codex-acc.ps1 use); all accounts out: Opus subagent"
     },
     "matrix": {
       "K0": {
@@ -707,10 +875,10 @@
           "fable"
         ],
         "C3": [
-          "grok",
-          "grok",
-          "grokImp",
-          "grok",
+          "acctSwitch",
+          "acctSwitch",
+          "acctSwitch",
+          "acctSwitch",
           "fable"
         ]
       },
@@ -737,10 +905,10 @@
           "l2astra"
         ],
         "C3": [
-          "grok",
-          "grok",
-          "grokImp",
-          "grok",
+          "acctSwitch",
+          "acctSwitch",
+          "acctSwitch",
+          "acctSwitch",
           "fable"
         ]
       }
@@ -849,6 +1017,10 @@
       {
         "event": "SessionStart",
         "script": "ontology-check.js"
+      },
+      {
+        "event": "SessionStart",
+        "script": "usage-review-due.ps1"
       },
       {
         "event": "PreToolUse",
@@ -962,6 +1134,28 @@
         "enforces": [
           "claude-subagent-budget"
         ]
+      },
+      {
+        "event": "PreToolUse",
+        "matcher": "AskUserQuestion",
+        "script": "overnight-guard.ps1",
+        "enforces": [
+          "overnight-no-idle"
+        ]
+      },
+      {
+        "event": "Stop",
+        "script": "overnight-guard.ps1",
+        "enforces": [
+          "overnight-no-idle"
+        ]
+      },
+      {
+        "event": "UserPromptSubmit",
+        "script": "overnight-guard.ps1",
+        "enforces": [
+          "overnight-no-idle"
+        ]
       }
     ],
     "codex": [
@@ -1057,6 +1251,17 @@
       ]
     },
     {
+      "id": "overnight-no-idle",
+      "text": "While ~/.claude/state/overnight.on holds a future time: no AskUserQuestion (take the recommended option, log it for Line); a turn may not end without a live wait-runs.ps1 watcher; wait for runs only with bin/wait-runs.ps1 -MaxMin.",
+      "date": "2026-12-04",
+      "enforcement": "HOOK",
+      "enforcedBy": [
+        "overnight-guard.ps1",
+        "claude/bin/wait-runs.ps1"
+      ],
+      "note": "Origin: sessions ea625a11 (dialog, 5.7 h idle) and 82b631d0 (watcher with '-Runs a,b' never matched, 4.8 h idle) on 2026-12-04."
+    },
+    {
       "id": "critical-fable52",
       "text": "Every Fable step uses Fable 5.2 (Line, 2026-11-15).",
       "date": "2026-11-14",
@@ -1106,7 +1311,7 @@
     },
     {
       "pattern": "Both sides used > ?85",
-      "why": "both-sides-85 stop removed 2026-11-15; Codex C3 routes to Grok workers since 2026-11-18 (no quota stop rule for new packets)"
+      "why": "both-sides-85 stop removed 2026-11-15; since 2026-12-03, Codex C3 switches to the least-used account under the threshold or falls back to Opus workers when all accounts reach it"
     }
   ],
   "reviewTable": [

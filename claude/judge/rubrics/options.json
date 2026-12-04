@@ -1,0 +1,60 @@
+{
+  "mode": "options",
+  "criteria": [
+    {
+      "id": "C1",
+      "question": "How well does the option meet correctness requirements and manage risk?",
+      "weight": 3,
+      "anchors": {
+        "0": "It cannot meet the requirement or has an unacceptable failure mode.",
+        "1": "A material correctness or risk gap remains.",
+        "2": "It meets the requirement with manageable risks.",
+        "3": "Evidence covers correctness, failure modes and effective mitigations."
+      }
+    },
+    {
+      "id": "C2",
+      "question": "How well does the option address cost and latency?",
+      "weight": 2,
+      "anchors": {
+        "0": "Costs or delays defeat the objective.",
+        "1": "A major cost or latency driver is unaccounted for.",
+        "2": "The principal costs and delays fit the constraints.",
+        "3": "Evidence quantifies the drivers against the stated constraints."
+      }
+    },
+    {
+      "id": "C3",
+      "question": "How readily can the change be reversed?",
+      "weight": 2,
+      "anchors": {
+        "0": "Rollback is infeasible.",
+        "1": "Rollback leaves material damage or unspecified steps.",
+        "2": "A practical rollback path exists.",
+        "3": "Rollback is bounded, concrete and supported by evidence."
+      }
+    },
+    {
+      "id": "C4",
+      "question": "How simple is the implementation and operation?",
+      "weight": 2,
+      "anchors": {
+        "0": "Complexity makes the option impractical.",
+        "1": "Unnecessary moving parts impose material work.",
+        "2": "Complexity is proportionate to the goal.",
+        "3": "The minimal necessary components have clear operational responsibilities."
+      }
+    },
+    {
+      "id": "C5",
+      "question": "How closely does the option fit the supplied specification rules?",
+      "weight": 2,
+      "anchors": {
+        "0": "It violates a core rule.",
+        "1": "A material rule is unsupported.",
+        "2": "It satisfies the applicable rules.",
+        "3": "Concrete details demonstrate compliance with each applicable rule."
+      }
+    }
+  ]
+}

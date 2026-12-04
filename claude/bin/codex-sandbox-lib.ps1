@@ -218,11 +218,14 @@ function Select-CodexSandboxMode {
   return [pscustomobject]@{ Mode = $null; Reason = ($failures -join '; ') }
 }
 
+# 2026-12-03: A backtick or a quote preceded by three backslashes starts echoed command text.
 function Get-CodexSandboxFailure {
   param([string]$Path, [string]$Text)
 
   # Only Codex's timestamped router errors count; prompt/diff/tool-output echoes do not.
-  $pattern = '(?m)^(?:\x1b\[[0-9;]*m)*\d{4}-\d{2}-\d{2}T[0-9:.]+Z[ \t]+ERROR[ \t]+codex_core::tools::router:[^\r\n]*(setup refresh had errors|helper_\w+|windows sandbox)'
+  $routerPrefix = '(?m)^(?:\x1b\[[0-9;]*m)*\d{4}-\d{2}-\d{2}T[0-9:.]+Z[ \t]+ERROR[ \t]+codex_core::tools::router:'
+  $messageBeforeCommand = '(?:(?!\\{3}")[^`\r\n])*?'
+  $pattern = $routerPrefix + $messageBeforeCommand + '(setup refresh had errors|helper_\w+|windows sandbox)'
   $line = $null
   if ($Path) {
     if (-not [IO.File]::Exists($Path)) { return }

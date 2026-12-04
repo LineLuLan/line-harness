@@ -24,6 +24,17 @@ function Assert-True($Condition, [string]$Name) {
 function Write-TestFile([string]$Path, [string]$Content) {
   [IO.File]::WriteAllText($Path, $Content, $utf8)
 }
+# Intent: track the dispatcher default. Status: read once per suite. Next: compare the fixture.
+# Blockers: a missing literal default fails setup. Confidence: parsed parameter declaration.
+function Get-DefaultModel([string]$Path) {
+  $parseErrors = $null
+  $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$parseErrors)
+  $model = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Model' }
+  if ($parseErrors -or $model.DefaultValue -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) {
+    throw "SELFTEST FAIL: cannot read Model default from $Path"
+  }
+  return $model.DefaultValue.Value
+}
 function Invoke-TestRun([string[]]$Arguments) {
   $Arguments = @(ConvertTo-SelftestDispatchArguments -Arguments $Arguments -Folder $fixture)
   if (-not ($Arguments | Where-Object { $_ -in @('-Status','-Attach','-Cancel') })) { $Arguments = @('-NoRamCheck') + $Arguments }
@@ -237,6 +248,16 @@ setTimeout(() => {
       Assert-True ((Get-CodexSandboxFailure -Text $routerLine) -ceq $routerLine) "recognizes marker $marker"
       Assert-True (-not (Get-CodexSandboxFailure -Text "prefix $marker suffix")) "ignores echoed marker $marker"
     }
+    $timestamp = '2026-10-12T10:20:30.123Z'
+    $routerPrefix = $timestamp + ' ERROR codex_core::tools::router: error=exec_command failed: '
+    $r1 = $routerPrefix + 'helper_unknown_error: setup refresh had errors'
+    $r2 = $routerPrefix + 'CreateProcess { message: "Rejected(\"Failed to create unified exec process: helper_unknown_error: setup refresh had errors\")" }'
+    $f1 = $routerPrefix + 'CreateProcess { message: "Rejected(\"`\\\"C:\\\\Windows\\\\powershell.exe\\\" -Command ''$marker = ''\\\"''' + $timestamp + ' ERROR codex_core::tools::router: windows sandbox failed: setup refresh had errors''\")" }'
+    $f2 = $routerPrefix + 'CreateProcess { message: "Rejected(\"\\\"powershell.exe\\\" -Command ''echo setup refresh had errors''\")" }'
+    Assert-True ((Get-CodexSandboxFailure -Text $r1) -ceq $r1) 'R1 recognizes a direct helper failure'
+    Assert-True ((Get-CodexSandboxFailure -Text $r2) -ceq $r2.Substring(0, 200)) 'R2 recognizes a helper failure inside Rejected'
+    Assert-True (-not (Get-CodexSandboxFailure -Text $f1)) 'F1 ignores a router error echoed inside a command'
+    Assert-True (-not (Get-CodexSandboxFailure -Text $f2)) 'F2 ignores a keyword after a nested escaped quote'
     $runs = Join-Path $env:CODEX_DO_STATE_DIR 'runs'
     $ownStarted = (Get-Process -Id $PID).StartTime.ToUniversalTime().ToString('o')
     $entries = @(
@@ -307,7 +328,8 @@ setTimeout(() => {
   foreach ($file in @('stdin.txt', 'run.cmd', 'out.log', 'exit.txt', 'run.json')) {
     Assert-True (Test-Path -LiteralPath (Join-Path $run.Folder $file)) "R2 artifact $file"
   }
-  Assert-True ($run.Meta.runId -ceq $run.Id -and $run.Meta.dir -ceq $workDir -and $run.Meta.model -ceq 'gpt-6-sol' -and $run.Meta.effort -ceq 'high' -and $run.Meta.account -ceq 'main' -and $run.Meta.wrapperPid -gt 0 -and $run.Meta.startedUtc -and $null -ne $run.Meta.resume) 'R2 run metadata'
+  $defaultModel = Get-DefaultModel $dispatcher
+  Assert-True ($run.Meta.runId -ceq $run.Id -and $run.Meta.dir -ceq $workDir -and $run.Meta.model -ceq $defaultModel -and $run.Meta.effort -ceq 'high' -and $run.Meta.account -ceq 'main' -and $run.Meta.wrapperPid -gt 0 -and $run.Meta.startedUtc -and $null -ne $run.Meta.resume) 'R2 run metadata'
   $ledger = Get-Content -LiteralPath (Join-Path $env:CODEX_DO_STATE_DIR 'dispatch-ledger.log')
   Assert-True (@($ledger | Where-Object { $_ -like "*|start|$($run.Meta.wrapperPid)|*" }).Count -eq 1 -and @($ledger | Where-Object { $_ -like "*|end|$($run.Meta.wrapperPid)|0" }).Count -eq 1) 'R3 ledger uses wrapper PID'
   # WMI-only regression: force the compiler fallback, then stop a hanging shim,

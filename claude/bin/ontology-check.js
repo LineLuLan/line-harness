@@ -15,9 +15,9 @@ function render(template, thresholds) {
   });
 }
 
-/* Intent: pure generation shared by CLI and golden tests; routes take the same {key} placeholders as labels
- * (C3 names the Grok switch threshold, K5f 2026-11-18). Status: complete.
- * Next: none. Blockers: none. Confidence: byte comparison against original guide + Grok C3 golden. */
+/* Intent: pure generation shared by CLI and golden tests; routes take the same {key} placeholders as labels.
+ * Status: complete.
+ * Next: none. Blockers: none. Confidence: generated blocks match the guide and golden fixtures. */
 function generateBlocks(o) {
   return {
     quota: ['| Codex quota | Route |', '| --- | --- |',
@@ -43,7 +43,7 @@ function validate(o) {
   need(r && list(r.workTypes, string) && r.workTypes.length === 7, 'routing.workTypes');
   need(r.labels && typeof r.labels === 'object' && !Array.isArray(r.labels)
     && Object.keys(r.labels).length > 0 && Object.values(r.labels).every(string), 'routing.labels');
-  // Intent: every cell is a 5-item row of known label keys; K1.C3 is no longer the STOP literal (Grok at C3).
+  // Intent: every cell is a 5-item row of known label keys; K1.C3 uses the same row format.
   // Status: complete (K5f 2026-11-18). Next: none. Blockers: none. Confidence: ontology-check tests.
   for (const k of ['K0', 'K1']) for (const c of ['C0', 'C1', 'C2', 'C3']) {
     const row = r.matrix?.[k]?.[c];

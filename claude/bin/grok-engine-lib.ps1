@@ -1198,8 +1198,15 @@ function Resolve-DispatchEngine {
     [string]$StateDir = '',
     [string]$CacheDir = '',
     [string]$CacheSuffix = '',
-    [string]$OntologyPath = ''
+    [string]$OntologyPath = '',
+    [Nullable[bool]]$GrokEnabled
   )
+  # 2026-12-03: grok.enabled is read only for callers that supply state without a snapshot.
+  # Older dispatchers can call the resolver without a state directory or a gate library.
+  if (($StateDir -or $ResumeOwner -eq 'grok') -and -not (Test-Path Function:\Test-GrokEnabled)) {
+    . (Join-Path $PSScriptRoot 'grok-gate.ps1')
+  }
+  if ($null -eq $GrokEnabled -and $StateDir) { $GrokEnabled = Test-GrokEnabled -StateDir $StateDir }
   if ($StateDir -and -not $PSBoundParameters.ContainsKey('FileValue')) { $FileValue = Read-DispatchEngineFile -StateDir $StateDir }
   if ($OntologyPath -and -not $PSBoundParameters.ContainsKey('Threshold')) { $Threshold = Get-DispatchEngineThreshold -OntologyPath $OntologyPath }
   $mode = Get-DispatchEngineMode -Explicit $Explicit -EnvValue $EnvValue -FileValue $FileValue
@@ -1208,6 +1215,12 @@ function Resolve-DispatchEngine {
   $critical = ([string]$Tier).Trim() -eq 'Critical'
   $decision = [pscustomobject]@{ engine = 'codex'; source = $mode.source; reason = $mode.reason; fellBack = $false; messages = [string[]]@(); exitCode = 0; recordSource = $mode.source }
   if ($ResumeOwner -eq 'grok') {
+    # 2026-12-03: grok.enabled also gates new work on a previously recorded Grok session.
+    if (-not $GrokEnabled) {
+      $decision.messages = [string[]]@((Format-GrokHiddenMessage -StateDir $StateDir))
+      $decision.exitCode = 2
+      return $decision
+    }
     if ($mode.mode -eq 'codex' -and $mode.source -eq 'flag') {
       $messages.Add('codex-do: this -Resume session belongs to grok; -Engine codex cannot resume it')
       $decision.exitCode = 2
@@ -1234,27 +1247,32 @@ function Resolve-DispatchEngine {
           $messages.Add("codex-do: -Resume continues on codex (engine $($mode.source) ignored)")
           $decision.engine = 'codex'; $decision.fellBack = $true; $decision.reason = '-Resume continues on codex'
         }
-      } elseif ($critical) {
+      } elseif ($critical -and $GrokEnabled) {
         $messages.Add("codex-do: warning: Critical packet runs on Grok by manual choice ($($mode.source): $($mode.reason))")
       }
     }
-    if ($decision.fellBack) { $decision.recordSource = $mode.source + '-fallback' }
-    $decision.messages = $messages.ToArray()
-    return $decision
-  }
-  $quota = Get-CodexQuotaState -Cache $Cache -Threshold $Threshold -Now $Now
-  $decision.reason = $quota.reason
-  if ($quota.grok) {
-    if ($critical) {
-      $messages.Add('codex-do: Critical packet stays on Codex; use an Opus subagent if Codex is out')
-    } elseif ($resuming) {
-      $messages.Add('codex-do: -Resume continues on codex (engine auto ignored)')
-      $decision.fellBack = $true
-    } else {
-      $decision.engine = 'grok'
+  } else {
+    $quota = Get-CodexQuotaState -Cache $Cache -Threshold $Threshold -Now $Now
+    $decision.reason = $quota.reason
+    if ($quota.grok) {
+      if ($critical) {
+        $messages.Add('codex-do: Critical packet stays on Codex; use an Opus subagent if Codex is out')
+      } elseif ($resuming) {
+        $messages.Add('codex-do: -Resume continues on codex (engine auto ignored)')
+        $decision.fellBack = $true
+      } else {
+        $decision.engine = 'grok'
+      }
     }
   }
-  if ($decision.fellBack) { $decision.recordSource = 'auto-fallback' }
+  # 2026-12-03: grok.enabled changes only successful decisions to start Grok.
+  if (-not $GrokEnabled -and $decision.engine -eq 'grok' -and $decision.exitCode -eq 0) {
+    $decision.engine = 'codex'
+    $decision.fellBack = $true
+    $decision.reason = 'Grok is hidden'
+    $messages.Add('codex-do: Grok is hidden; using codex')
+  }
+  if ($decision.fellBack) { $decision.recordSource = $mode.source + '-fallback' }
   $decision.messages = $messages.ToArray()
   return $decision
 }

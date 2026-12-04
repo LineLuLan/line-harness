@@ -34,6 +34,11 @@ function Get-PacketSections {
   $type = $null
   $markers = @{}
   foreach ($line in ($Text -split '\r?\n')) {
+    if ($line -cmatch '^REPO PITFALLS \([^\r\n]*\):$') {
+      $current = 'REPO PITFALLS'
+      if (-not $sections.ContainsKey($current)) { $sections[$current] = New-Object 'Collections.Generic.List[string]' }
+      continue
+    }
     # TYPE is metadata, never a section boundary; lowercase prose remains body text.
     if ($line -cmatch '^(?:## )?(?:\*\*)?TYPE(?:\*\*)?:(?:\*\*)? (?<type>[a-z][a-z0-9-]*)(?:\*\*)?$') {
       if ($null -eq $type) { $type = $Matches['type'] }

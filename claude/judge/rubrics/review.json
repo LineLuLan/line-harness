@@ -1,0 +1,60 @@
+{
+  "mode": "review",
+  "criteria": [
+    {
+      "id": "C1",
+      "question": "Does the diff meet each SUCCESS CRITERIA line with evidence?",
+      "weight": 3,
+      "anchors": {
+        "0": "The core outcome is absent.",
+        "1": "At least one material criterion has no implementation evidence.",
+        "2": "Evidence supports each material criterion.",
+        "3": "Every criterion maps to precise implementation and verification evidence."
+      }
+    },
+    {
+      "id": "C2",
+      "question": "Do tests cover new behavior without weakening or skipping checks?",
+      "weight": 3,
+      "anchors": {
+        "0": "Relevant checks were removed, skipped or weakened.",
+        "1": "New behavior has substantial coverage gaps.",
+        "2": "Tests exercise new behavior and preserve existing checks.",
+        "3": "Tests establish the changed behavior and its relevant failure and boundary cases."
+      }
+    },
+    {
+      "id": "C3",
+      "question": "Does the code avoid swallowed errors, failure as empty results, stubs, TODOs, dead code and comments that restate code?",
+      "weight": 2,
+      "anchors": {
+        "0": "A stub or concealed failure invalidates the result.",
+        "1": "Concrete defects obscure failures or leave dead or redundant code.",
+        "2": "Paths are implemented and failures remain observable.",
+        "3": "Each path has clear failure semantics and every addition serves the requested behavior."
+      }
+    },
+    {
+      "id": "C4",
+      "question": "Are all changed paths inside FILES?",
+      "weight": 2,
+      "anchors": {
+        "0": "Material changes are outside the allowed scope.",
+        "1": "At least one changed path lacks authorization.",
+        "2": "All changed paths fall inside FILES.",
+        "3": "Each changed path and its role trace directly to the packet."
+      }
+    },
+    {
+      "id": "C5",
+      "question": "Were documents that quote changed facts updated?",
+      "weight": 1,
+      "anchors": {
+        "0": "Changed facts directly contradict the documentation.",
+        "1": "Affected documentation still omits a material update.",
+        "2": "Quoted facts are current or no quoted fact changed.",
+        "3": "Each affected reference agrees with the implementation and its evidence."
+      }
+    }
+  ]
+}

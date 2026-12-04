@@ -60,7 +60,7 @@ function Invoke-Review([string]$Name, [string[]]$ReviewArgs) {
       Assert-True ($entry.findings[0].severity -ceq 'P1' -and $entry.findings[0].location -ceq 'a.js:2' -and $entry.findings[0].title -ceq 'mock finding') 'finding fields parsed'
     }
     if ($Name -eq 'mock-pass') {
-      Assert-True ($entry.specFile -ceq $packet -and $entry.dir -ceq $repo -and $entry.model -ceq 'gpt-6-astra' -and $entry.effort -ceq 'high' -and $entry.gates.secrets -ceq 'PASS' -and $entry.gates.lint -ceq 'SKIP') 'log records packet and gate statuses'
+      Assert-True ($entry.specFile -ceq $packet -and $entry.dir -ceq $repo -and $entry.model -ceq 'gpt-6.2-astra' -and $entry.effort -ceq 'high' -and $entry.gates.secrets -ceq 'PASS' -and $entry.gates.lint -ceq 'SKIP') 'log records packet and gate statuses'
     }
     if ($Name -eq 'gates') { Assert-True ($entry.gates.secrets -ceq 'FAIL') 'log records failing gates' }
     # Intent: prove every review layer writes only its own evidence. Status: actual child-output checks.
@@ -84,7 +84,7 @@ function Invoke-Review([string]$Name, [string[]]$ReviewArgs) {
           Assert-True ($fact.layer -eq 2 -and $null -eq $fact.severity -and $fact.category -ceq 'other' -and $fact.title -ceq $expectedTitle -and $null -eq $fact.quote) "$Name records the format violation"
         } else { Assert-True ($fact.kind -ceq 'finding') "$Name records finding kind" }
         if ($fact.layer -eq 1) {
-          $category = if ($fact.title -match '^psparse ') { 'ps51-traps' } elseif ($fact.title -match '^(typecheck|lint) ') { 'formatter-lint' } else { 'fixture-secret' }
+          $category = if ($fact.title -match '^paths ') { 'real-path' } elseif ($fact.title -match '^psparse ') { 'ps51-traps' } elseif ($fact.title -match '^(typecheck|lint) ') { 'formatter-lint' } else { 'fixture-secret' }
           Assert-True ($fact.category -eq $category -and $fact.severity -eq 'P2' -and $null -eq $fact.quote -and $null -eq $fact.location -and $null -eq $fact.reviewer -and $null -eq $fact.criterion) "$Name gate facts contain no diagnostics"
         }
       }
@@ -97,12 +97,26 @@ function Invoke-Review([string]$Name, [string[]]$ReviewArgs) {
   $body = ($output | ForEach-Object { "$_" }) -join "`r`n"
   [IO.File]::WriteAllText((Join-Path $fixtureRoot "$Name.output.txt"), $body, $utf8)
   Write-Host "REVIEW OUTPUT ($Name, exit $code):"
-  Write-Host $body
+  # Indent the replay: a column-0 mock router line here made codex-do flag the worker run as exit 72 (K16-X72, 2026-12-03).
+  Write-Host (($body -split "`r?`n" | ForEach-Object { "  $_" }) -join "`r`n")
   return [pscustomobject]@{ Code = $code; Text = $body; Stderr = (($output | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) -join "`n") }
 }
 function Invoke-FixtureGit([string[]]$GitArgs) {
   & git -C $repo @GitArgs
   if ($LASTEXITCODE -ne 0) { throw "Fixture git failed: $GitArgs" }
+}
+
+function Assert-EmptyComparison([string]$Name, [string[]]$ScopeArgs) {
+  $result = Invoke-Review $Name (@('-Dir', $repo) + $ScopeArgs)
+  Assert-True ($result.Code -eq 0 -and $result.Text.Contains('NO CHANGES TO REVIEW') -and $result.Text.EndsWith('VERDICT: PASS (empty diff)') -and $result.Text -notmatch 'GATE paths:') "$Name passes an empty comparison"
+  $result = Invoke-Review "$Name-gates" (@('-Dir', $repo, '-SkipModel') + $ScopeArgs)
+  Assert-True ($result.Code -eq 0 -and $result.Text.EndsWith('VERDICT: GATES-PASS (no model review)') -and $result.Text -notmatch 'GATE paths:') "$Name passes gates-only"
+}
+function Assert-PathsMiss($Result, [int]$ChangedCount) {
+  $lines = @($Result.Text -split '\r?\n')
+  Assert-True ($Result.Code -eq 1 -and $lines -ccontains "GATE paths: FAIL (-Paths matched 0 of $ChangedCount changed file(s))") "scope misses all $ChangedCount changed files"
+  Assert-True ($lines[-1] -ceq 'VERDICT: FAIL (paths matched nothing)' -and @($lines -like 'VERDICT:*').Count -eq 1) 'scope miss emits one final verdict'
+  Assert-True ($Result.Text -notmatch 'PATHS WARNING:|PATHS FROM PACKET:|GATE (psparse|secrets|console): (PASS|FAIL)|sandbox-mode:') 'scope miss skips fallback, warning, scans and preflight'
 }
 
 Assert-True (Test-Path -LiteralPath $helper) 'helper exists'
@@ -168,6 +182,8 @@ process.exit(cp.spawnSync(command, { shell: true, stdio: 'inherit' }).status || 
   $env:CODEX_DO_BIN = Join-Path $fixtureRoot 'must-not-launch.exe'
   $result = Invoke-Review 'clean-first' @('-Dir', $repo)
   Assert-True ($result.Code -eq 0 -and -not (Test-Path (Join-Path $fixtureRoot 'logs\findings.jsonl'))) 'clean PASS does not create findings log'
+  Assert-EmptyComparison 'clean-miss' @('-Paths', 'nope.txt')
+  Assert-EmptyComparison 'clean-blank' @('-Paths', ' , ,')
   Write-Fixture "function add(a,b) {`n  const apiKey = `"abcdefghijklmnop1234`";`n  console.log(`"x`");`n  return a+b;`n}`n"
   $result = Invoke-Review 'gates' @('-Dir', $repo)
   Assert-True ($result.Code -eq 1) 'gates exit 1'
@@ -180,10 +196,34 @@ process.exit(cp.spawnSync(command, { shell: true, stdio: 'inherit' }).status || 
   Assert-True ($result.Text -match 'a.js:3:') 'console location is accurate'
   $result = Invoke-Review 'gates-only-fail' @('-Dir', $repo, '-SkipModel')
   Assert-True ($result.Code -eq 1) 'failed gates also record facts in gates-only mode'
+  Assert-EmptyComparison 'base-head-miss' @('-Base', 'HEAD', '-Paths', 'nope.txt')
 
   Write-Fixture "function add(a,b) {`n  return a+b;`n}`n"
   $result = Invoke-Review 'empty' @('-Dir', $repo)
   Assert-True ($result.Code -eq 0 -and $result.Text -match 'VERDICT: PASS \(empty diff\)') 'empty diff passes without Codex'
+
+  $vendor = New-Item -ItemType Directory -Path (Join-Path $repo 'vendor')
+  try {
+    foreach ($name in @('a.ps1','b.ps1')) {
+      [IO.File]::WriteAllText((Join-Path $vendor.FullName $name), "'valid'", $utf8)
+    }
+    Write-Fixture "// outside vendor"
+    $result = Invoke-Review 'paths-comma' @('-Dir', $repo, '-Paths', 'vendor/a.ps1, , vendor/b.ps1', '-SkipModel')
+    Assert-True ($result.Code -eq 0 -and $result.Text.Contains('GATE psparse: PASS (2 changed PowerShell file(s))') -and $result.Text.Contains('PATHS WARNING: 1 changed file(s) outside -Paths: a.js') -and $result.Text -notmatch 'GATE paths:') 'comma scope parses exactly two selected files and excludes a.js'
+    $result = Invoke-Review 'paths-partial' @('-Dir', $repo, '-Paths', 'vendor/a.ps1,missing', '-SkipModel')
+    Assert-True ($result.Code -eq 0 -and $result.Text.Contains('GATE psparse: PASS (1 changed PowerShell file(s))')) 'one matching path is sufficient'
+    $result = Invoke-Review 'paths-exclude-some' @('-Dir', $repo, '-Paths', ':(exclude)vendor/**', '-SkipModel')
+    Assert-True ($result.Code -eq 0 -and $result.Text.Contains('PATHS WARNING: 2 changed file(s) outside -Paths: vendor/a.ps1, vendor/b.ps1')) 'exclude-only scope keeps a change outside vendor'
+    Invoke-FixtureGit @('restore', '--', 'a.js')
+    $result = Invoke-Review 'paths-exclude-all' @('-Dir', $repo, '-Paths', ':(exclude)vendor/**', '-SkipModel')
+    Assert-PathsMiss $result 2
+    $result = Invoke-Review 'paths-blank' @('-Dir', $repo, '-Paths', ' , ,', '-SkipGates', '-SkipModel')
+    Assert-PathsMiss $result 2
+    $result = Invoke-Review 'paths-invalid-base' @('-Dir', $repo, '-Base', 'missing-revision', '-Paths', 'nope.txt', '-SkipModel')
+    Assert-True ($result.Code -eq 3 -and $result.Text.Contains('REVIEW ERROR: git') -and $result.Text -notmatch 'GATE paths:') 'a Git error stays a review error'
+  } finally {
+    foreach ($name in @('a.ps1','b.ps1')) { Remove-Item -LiteralPath (Join-Path $vendor.FullName $name) -ErrorAction SilentlyContinue }
+  }
 
   # Intent: prove scoped syntax gates and safe scope fallbacks. Status: regression. Next: install. Blockers: none. Confidence: child exits and findings.
   $scopePacket = Join-Path $fixtureRoot 'scope packet.md'
@@ -225,7 +265,7 @@ process.exit(cp.spawnSync(command, { shell: true, stdio: 'inherit' }).status || 
     $result = Invoke-Review 'packet-explicit-all-paths' @('-Dir', $repo, '-SpecFile', $scopePacket, '-Paths', 'a.js', '-AllPaths', '-SkipModel')
     Assert-True ($result.Code -eq 0 -and $result.Text -match 'GATE psparse: SKIP') 'explicit Paths also wins over AllPaths'
     $result = Invoke-Review 'packet-explicit-no-match' @('-Dir', $repo, '-SpecFile', $scopePacket, '-Paths', 'missing/path.ps1', '-SkipModel')
-    Assert-True ($result.Code -eq 0 -and $result.Text -notmatch 'PATHS FROM PACKET:') 'explicit zero-match Paths keeps caller scope'
+    Assert-PathsMiss $result 4
     [IO.File]::WriteAllText($scopePacket, "FILES: missing/path.ps1`nCONSTRAINTS: local", $utf8)
     $result = Invoke-Review 'packet-zero-match' @('-Dir', $repo, '-SpecFile', $scopePacket, '-SkipModel')
     Assert-True ($result.Code -eq 1 -and $result.Text -match 'PATHS FROM PACKET: matched 0 changed files; reviewing the whole diff') 'zero-match packet falls back and catches broken file'
@@ -340,6 +380,19 @@ if (mode === 'unknown') {
   [IO.File]::WriteAllText((Join-Path $fixtureRoot 'mcp-count.txt'), '', $utf8)
   $env:REVIEW_SELFTEST_MODE = 'pass'
   $mockReport = Join-Path $fixtureRoot 'mock-report.txt'
+  $recordFile = Join-Path $fixtureRoot 'mock-record.json'
+  $ignoredFile = Join-Path $repo 'ignored.txt'
+  try {
+    [IO.File]::AppendAllText((Join-Path $repo '.git/info/exclude'), "`n/ignored.txt`n", $utf8)
+    [IO.File]::WriteAllText($ignoredFile, 'ignored', $utf8)
+    [IO.File]::WriteAllText($untracked, '// untracked', $utf8)
+    Assert-True (-not (Test-Path -LiteralPath $recordFile)) 'recording fake starts unused'
+    $result = Invoke-Review 'paths-no-launch' @('-Dir', $repo, '-Paths', 'nope.txt')
+    Assert-PathsMiss $result 2
+    Assert-True (-not (Test-Path -LiteralPath $recordFile)) 'dirty scope miss never launches the recording reviewer'
+  } finally {
+    Remove-Item -LiteralPath $ignoredFile,$untracked -ErrorAction SilentlyContinue
+  }
   $result = Invoke-Review 'mock-pass' @('-Dir', $repo, '-SpecFile', $packet, '-OutFile', $mockReport)
   Assert-True ($result.Code -eq 0) 'mock PASS maps to exit 0'
   Assert-True ($result.Text.TrimEnd().EndsWith('VERDICT: PASS (criteria not reported)')) 'public output discloses missing criteria'
@@ -365,7 +418,7 @@ if (mode === 'unknown') {
   $report = Get-Content -Raw -LiteralPath $mockReport
   Assert-True ($report -match 'mock diagnostic' -and $report -match 'VERDICT: PASS' -and $report -match 'GATE lint: SKIP') 'OutFile saves both streams and gates'
   $trail = Join-Path $env:USERPROFILE '.claude\state\dispatch-trail.log'
-  Assert-True ((Get-Content -LiteralPath $trail | Select-Object -Last 1) -match '^\d+\|review\|gpt-6-astra\|high\|') 'dispatch trail uses review/model/effort fields'
+  Assert-True ((Get-Content -LiteralPath $trail | Select-Object -Last 1) -match '^\d+\|review\|gpt-6\.2-astra\|high\|') 'dispatch trail uses review/model/effort fields'
   Assert-True (-not (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\state\dispatch-trail.lock'))) 'dispatch lock is released'
 
   # Intent: prove packet scope reaches layer 2 and relative paths preserve log identity. Status: regression. Next: install. Blockers: none. Confidence: captured stdin and JSONL.
@@ -406,7 +459,7 @@ if (mode === 'unknown') {
   Assert-True ($result.Code -eq 0 -and $record.Arguments -contains '--ignore-user-config') 'supported ignore-user-config is kept'
   Assert-True ($record.Arguments -notcontains 'notify=[]' -and $record.Arguments -notcontains 'mcp_servers.codex.enabled=false') 'ignore-user-config path needs no desktop overrides'
   Assert-True ($record.Input -match 'Custom reviewer criteria') 'trailing instructions reach stdin'
-  Assert-True (@([regex]::Matches($result.Text, 'GATE \w+: SKIP \(-SkipGates\)')).Count -eq 5) 'SkipGates bypasses all five gates'
+  Assert-True (([regex]::Matches($result.Text, '(?m)^GATE (\w+): SKIP \(-SkipGates\)\r?$') | ForEach-Object { $_.Groups[1].Value }) -join ',' -ceq 'typecheck,lint,psparse,secrets,console,slop,findingtests') 'SkipGates bypasses all seven gates'
   $env:REVIEW_SELFTEST_MODE = 'fail'
   $result = Invoke-Review 'mock-fail' @('-Dir', $repo)
   # Intent: run the real reviewer with damaged ontology without mutating Line's source tree.
@@ -416,7 +469,7 @@ if (mode === 'unknown') {
   $isolatedOntology = Join-Path $isolatedRoot 'ontology\harness.ontology.json'
   [void][IO.Directory]::CreateDirectory($isolatedBin)
   [void][IO.Directory]::CreateDirectory((Split-Path -Parent $isolatedOntology))
-  foreach ($file in @('codex-review.ps1','review-findings-lib.ps1','codex-acc-lib.ps1','codex-sandbox-lib.ps1','ram-preflight.ps1','packet-lint.ps1')) {
+  foreach ($file in @('codex-review.ps1','review-findings-lib.ps1','codex-acc-lib.ps1','codex-sandbox-lib.ps1','ram-preflight.ps1','packet-lint.ps1','grok-gate.ps1')) {
     Copy-Item -LiteralPath (Join-Path $root $file) -Destination (Join-Path $isolatedBin $file)
   }
   $savedHelper = $helper; $savedMode = $env:REVIEW_SELFTEST_MODE
@@ -703,7 +756,12 @@ if (mode === 'unknown') {
     [IO.File]::WriteAllText($packageFile, '{"scripts":{"lint":"node lint-fixture.cjs"}}', $utf8)
     $result = Invoke-Review 'gate-mutation' @('-Dir', $repo)
     Assert-True ($result.Code -eq 1 -and $result.Text -match 'GATE console: FAIL' -and $result.Text -match 'a.js:6:') 'scan includes changes made by command gates'
+    [IO.File]::WriteAllText($mutationScript, "require('fs').writeFileSync('generated.txt', 'changed'); process.exit(1);", $utf8)
+    $result = Invoke-Review 'paths-after-lint' @('-Dir', $repo, '-Paths', 'nope.txt', '-SkipModel')
+    Assert-True ($result.Text.Contains('GATE lint: FAIL')) 'lint fails after generating a fourth changed file'
+    Assert-PathsMiss $result 4
   } finally {
+    Remove-Item -LiteralPath (Join-Path $repo 'generated.txt') -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $packageFile -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $mutationScript -ErrorAction SilentlyContinue
   }

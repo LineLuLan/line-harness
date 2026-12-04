@@ -58,6 +58,9 @@
   Critical-tier work: require elevated Windows sandbox. CODEX_DO_NO_FALLBACK=1
   has the same effect. An elevated probe failure exits 73 without trying unelevated.
 
+.PARAMETER NoAclRepair
+  Skip recreating sandbox-owned files and directories before a writable Codex run.
+
 .PARAMETER Fast
   Quick-iteration mode: drop reasoning effort to 'medium' (Line 2026-09-06: medium, not low, for stable output) instead
   of the default high. Use for small mechanical edits; omit for quality work.
@@ -119,6 +122,7 @@ param(
   [ValidateSet('read-only','workspace-write','danger-full-access')]
   [string]$Sandbox = 'workspace-write',
   [switch]$NoSandboxFallback,
+  [switch]$NoAclRepair,
   [switch]$Fast,
   [string]$OutFile,
   [string]$SpecFile,
@@ -143,18 +147,26 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'grok-gate.ps1')
+$stateDir = Get-GrokStateDir
+$grokEnabled = Test-GrokEnabled -StateDir $stateDir
 # Intent: reject incompatible Grok flags before lint or account discovery. K6a: -Attached, -Resume, -Account and -Sandbox work on grok now (handled after the engine decision).
 # Status: K6a. Next: host validation. Blockers: none. Confidence: early-exit tests.
 if ($Engine -eq 'grok' -and -not ($Status -or $Attach -or $Cancel -or $Undo)) {
+  # 2026-12-03: grok.enabled gates new work before Grok options and packet I/O.
+  if (-not $grokEnabled -and -not $SetEngine -and -not $PSBoundParameters.ContainsKey('Undo')) {
+    Write-Host (Format-GrokHiddenMessage -StateDir $stateDir)
+    exit 2
+  }
   # -Fast is accepted and ignored for Grok: the default model is already build-fast (K5c).
   if ($PSBoundParameters.ContainsKey('Model') -and $Model -notlike 'grok*') { Write-Host 'codex-do: -Engine grok requires a grok model'; exit 2 }
   if ($Effort -eq 'ultra') { Write-Host 'codex-do: -Engine grok does not support -Effort ultra'; exit 2 }
 }
 . (Join-Path $PSScriptRoot 'packet-lint.ps1')
+. (Join-Path $PSScriptRoot 'sandbox-acl-repair.ps1')
 . (Join-Path $PSScriptRoot 'ram-preflight.ps1')
 # Intent: K5e - the engine decision lives in the lib, so it loads for every path (it has no param block). Status: unconditional. Next: none. Blockers: none. Confidence: resume baseline copies it.
 . (Join-Path $PSScriptRoot 'grok-engine-lib.ps1')
-$stateDir = if ($env:CODEX_DO_STATE_DIR) { [IO.Path]::GetFullPath($env:CODEX_DO_STATE_DIR) } else { Join-Path $env:USERPROFILE '.claude\state' }
 $ontologyPath = if ($env:ULTRATHINK_ONTOLOGY) { $env:ULTRATHINK_ONTOLOGY } else { Join-Path $PSScriptRoot '..\ontology\harness.ontology.json' }
 
 function Get-DispatchPacket {
@@ -179,6 +191,11 @@ if ($PSBoundParameters.ContainsKey('SetEngine')) {
     exit 64
   }
   if ($SetEngine -ne 'show') {
+    # 2026-12-03: grok.enabled is required before saving grok or auto.
+    if (-not $grokEnabled -and $SetEngine -in @('grok','auto')) {
+      Write-Host (Format-GrokHiddenMessage -StateDir $stateDir)
+      exit 2
+    }
     try { $enginePath = Write-DispatchEngineFile -StateDir $stateDir -Value $SetEngine }
     catch { Write-Host ('codex-do: cannot write engine.txt: ' + ($_.Exception.Message -replace '[\r\n]+', ' ')); exit 1 }
     Write-Host "codex-do: engine mode saved: $SetEngine ($enginePath)"
@@ -194,7 +211,7 @@ if ($PSBoundParameters.ContainsKey('SetEngine')) {
   $engineFile = Read-DispatchEngineFile -StateDir $stateDir
   $engineMode = Get-DispatchEngineMode -EnvValue $env:CODEX_DO_ENGINE -FileValue $engineFile
   $engineThreshold = Get-DispatchEngineThreshold -OntologyPath $ontologyPath
-  $engineView = Resolve-DispatchEngine -EnvValue $env:CODEX_DO_ENGINE -FileValue $engineFile -Cache $engineCache -Threshold $engineThreshold
+  $engineView = Resolve-DispatchEngine -GrokEnabled $grokEnabled -EnvValue $env:CODEX_DO_ENGINE -FileValue $engineFile -Cache $engineCache -Threshold $engineThreshold
   foreach ($line in @($engineView.messages)) { Write-Host $line }
   Write-Host ('codex-do: engine mode: {0} ({1})' -f $engineMode.mode, $engineMode.origin)
   Write-Host ('codex-do: Codex weekly used: {0}' -f $(if ($null -ne $engineUsed) { Format-CodexUsedPercent -Used $engineUsed -Threshold $engineThreshold } else { 'unknown' }))
@@ -317,6 +334,8 @@ if ($engineDispatch) {
     Tier = [string](Get-PacketSections -Text $promptText).Tier
     Threshold = (Get-DispatchEngineThreshold -OntologyPath $ontologyPath)
     ResumeOwner = $resumeOwnerName
+    GrokEnabled = $grokEnabled
+    StateDir = $stateDir
     # V5: the engine line names the owner run, e.g. 'engine grok (file: -Resume continues grok session <id> from run <runId> <start>)'.
     ResumeLabel = $(if ($resumeOwnerName -eq 'grok') { '{0} from run {1} {2}' -f $resumeOwner.session, $resumeOwner.runId, [string]$resumeOwner.run.startedUtc } else { '' })
   }
@@ -1391,6 +1410,9 @@ $runId = (Get-Date -Format 'yyyyMMdd-HHmmss-') + [guid]::NewGuid().ToString('N')
 
 Enter-DispatchDirLock -Path $dispatchLockFile -Directory $normalizedDir -StartedUtc $dispatchStartedUtc
 $ownsDispatchLock = $true
+# Intent: repair sandbox-owned entries under the Dir lock. Status: best effort. Next: dispatch. Blockers: none. Confidence: NTFS fixture tests.
+$aclRepairLine = Get-DispatchAclRepairLine -Dir $Dir -Engine $Engine -Sandbox $Sandbox -NoAclRepair:$NoAclRepair
+if ($null -ne $aclRepairLine) { Write-Host $aclRepairLine }
 
 $stdinTempFile = $null
 $childProcess = $null

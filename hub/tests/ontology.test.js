@@ -109,9 +109,9 @@ test('fallback DEFAULT matrix equals the ontology matrix; legacy K1.C3 STOP fall
   assert.equal(loaded.status, 'loaded'); assert.equal(fallback.status, 'fallback');
   assert.deepEqual(fallback.cells, loaded.cells);
   for (const [want, got, stop] of loaded.cells) { assert.equal(got, want); assert.equal(stop, false); }
-  const grok = loaded.cells.filter(x => x[0].endsWith('C3')).map(x => x[3].slice(0, 5));
-  assert.deepEqual(grok, [0, 1].map(() => [f.o.routing.labels.grok, f.o.routing.labels.grok, f.o.routing.labels.grokImp,
-    f.o.routing.labels.grok, f.o.routing.labels.fable]));
+  const c3 = loaded.cells.filter(x => x[0].endsWith('C3')).map(x => x[3].slice(0, 5));
+  const { acctSwitch, fable } = f.o.routing.labels;
+  assert.deepEqual(c3, [0, 1].map(() => [acctSwitch, acctSwitch, acctSwitch, acctSwitch, fable]));
   f.o.routing.matrix.K1.C3 = 'STOP'; f.save();
   assert.equal(run(f.file).status, 'fallback');
 });

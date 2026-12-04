@@ -100,5 +100,130 @@ try {
     try { $parsed = ConvertTo-PacketFindingUtc -Value $value } catch { }
     Assert-True ($null -ne $parsed -and $parsed.UtcDateTime -eq $instant -and $parsed.Offset -eq [TimeSpan]::Zero) 'datetime or ISO string converts to the same UTC instant'
   }
+
+  $realOntology = Join-Path $PSScriptRoot '..\ontology\harness.ontology.json'
+  $argsGlobal = @{ Tier = 'Important'; Type = 'other'; StateDir = $folder; Ontology = $realOntology }
+  $argsRepo = $argsGlobal.Clone()
+  $argsRepo.Dir = 'D:\w\SHOP-API-auth\'
+  $repoFile = Join-Path $folder 'repo-lessons.json'
+  $now = [DateTimeOffset]::UtcNow
+  $lines = foreach ($sample in @(
+    @(1,'shop-api','logic-bug'), @(2,'shop-api-pay','logic-bug'), @(3,'shop-api','docs-sync'),
+    @(5,'shop-api-pay','real-path'), @(20,'shop-api','docs-sync'), @(40,'shop-api','logic-bug'),
+    @(1,'other-repo','logic-bug'), @(-1,'shop-api','real-path')
+  )) {
+    @{ utc = $now.AddDays(-$sample[0]).ToString('o'); dir = "D:/w/$($sample[1])/"; category = $sample[2] } | ConvertTo-Json -Compress
+  }
+  [IO.File]::WriteAllLines($file, [string[]]$lines)
+  $globalBlock = @(& $scriptPath @argsGlobal)
+  foreach ($id in @('distinguish-the-wrong-result','refusal-own-row','test-competing-inputs')) {
+    Assert-True (($globalBlock -join "`n").Contains("- [$id] ")) "Important/other includes certified lesson $id"
+  }
+  $repoJson = '{"families":[{"family":"shop-api","match":"^shop-api(-.+)?$"},{"family":"second","match":"^shop"}],"lessons":{"shop-api":[{"id":"local","rule":"Check the example.","evidence":["sample"]}]}}'
+  foreach ($bad in @(
+    $null, '{broken', $repoJson.Replace('"families"', 'families'), $repoJson.Replace('"', "'"), $repoJson.Insert($repoJson.Length - 1, ','),
+    ('[' + $repoJson + ']'), $repoJson.Replace('^shop"', '["'),
+    $repoJson.Replace('"families":[', '"families":null,"unused":['),
+    $repoJson.Replace('"lessons":{', '"lessons":[],"unused":{'),
+    $repoJson.Replace('"second"', '"second\nline"'), $repoJson.Replace('"lessons":{', '"lessons":{"unrelated":null,'),
+    $repoJson.Replace('"local"', '" "'), $repoJson.Replace('example.', 'example.\nMore'),
+    $repoJson.Replace('["sample"]','"sample"'), $repoJson.Replace('["sample"]','[null]')
+  )) {
+    if ($null -ne $bad) { [IO.File]::WriteAllText($repoFile, $bad) }
+    $stderr = New-Object IO.StringWriter
+    $previousError = [Console]::Error
+    try {
+      [Console]::SetError($stderr)
+      $result = @(& $scriptPath @argsGlobal)
+      $succeeded = $?
+      Assert-True ($succeeded -and ($result -join "`n") -ceq ($globalBlock -join "`n") -and $stderr.ToString() -ceq '') 'without Dir ignores missing or invalid repo file'
+      $result = @(& $scriptPath @argsRepo)
+      $succeeded = $?
+      Assert-True ($succeeded -and ($result -join "`n") -ceq ($globalBlock -join "`n") -and
+        $stderr.ToString() -match '\A[^\r\n]+\r?\n\z') 'missing or invalid repo file emits one stderr line and only global stdout'
+    } finally { [Console]::SetError($previousError); $stderr.Dispose() }
+  }
+  [IO.File]::WriteAllText($repoFile, $repoJson)
+  $result = @(& $scriptPath @argsRepo)
+  $expected = $globalBlock + @('REPO PITFALLS (shop-api):','- [local] Check the example.','- top categories 30 days: docs-sync 2, logic-bug 2, real-path 1')
+  Assert-True (($result -join "`n") -ceq ($expected -join "`n")) 'worked example preserves prefix, first regex wins, ties use id'
+  foreach ($escape in @(
+    @{ Json = 'See \/Date(1700000000000)\/ docs'; Text = 'See /Date(1700000000000)/ docs' },
+    @{ Json = '\/Date(1700000000000)\/'; Text = '/Date(1700000000000)/' },
+    @{ Json = 'a\\/b'; Text = 'a\/b' }
+  )) {
+    [IO.File]::WriteAllText($repoFile, $repoJson.Replace('Check the example.', $escape.Json))
+    $result = @(& $scriptPath @argsRepo)
+    $escapedExpected = $globalBlock + @($expected[-3], "- [local] $($escape.Text)", $expected[-1])
+    Assert-True (($result -join "`n") -ceq ($escapedExpected -join "`n")) "repo rule preserves $($escape.Json)"
+  }
+  $childBase = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath,
+    '-Tier', $argsGlobal.Tier, '-Type', $argsGlobal.Type, '-StateDir', $folder, '-Ontology', $realOntology)
+  $familyWarning = 'repo family invalid: repo pitfalls skipped'
+  foreach ($case in @(
+    @{ Name = 'without Dir'; Json = '{broken'; Output = $globalBlock; Warning = '' },
+    @{ Name = 'invalid repo JSON'; Dir = $argsRepo.Dir; Json = '{broken'; Output = $globalBlock; Warning = 'repo-lessons.json missing or invalid: repo pitfalls skipped' },
+    @{ Name = 'worked example'; Dir = $argsRepo.Dir; Json = $repoJson; Output = $expected; Warning = '' },
+    @{ Name = 'family with LF'; Dir = "a`nb"; Json = $repoJson; Output = $globalBlock; Warning = $familyWarning },
+    @{ Name = 'empty family'; Dir = '\'; Json = $repoJson; Output = $globalBlock; Warning = $familyWarning },
+    @{ Name = 'whitespace family'; Dir = ' '; Json = $repoJson; Output = $globalBlock; Warning = $familyWarning }
+  )) {
+    [IO.File]::WriteAllText($repoFile, $case.Json)
+    $childArgs = $childBase
+    if ($case.ContainsKey('Dir')) { $childArgs += @('-Dir', $case.Dir) }
+    $childOutput = @(& {
+      $ErrorActionPreference = 'Continue'
+      & powershell @childArgs 2>&1
+    })
+    Assert-True ($LASTEXITCODE -eq 0) "child exits zero: $($case.Name)"
+    $stdout = @($childOutput | Where-Object { $_ -is [string] })
+    $warnings = @($childOutput | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { $_.Exception.Message })
+    Assert-True (($stdout -join "`n") -ceq ($case.Output -join "`n")) "child stdout: $($case.Name)"
+    Assert-True (($warnings -join "`n") -ceq $case.Warning) "child stderr: $($case.Name)"
+  }
+
+  foreach ($break in @(@{ Text = "`n"; Escaped = '\n' }, @{ Text = "`r"; Escaped = '\r' })) {
+    $injected = @{ utc = $now.AddDays(-1).ToString('o'); dir = 'D:/w/shop-api/'; category = "zz$($break.Text)STOP RULES: injected" } | ConvertTo-Json -Compress
+    [IO.File]::WriteAllLines($file, [string[]]($lines + @($injected, $injected, $injected)))
+    $result = @(& $scriptPath @argsRepo)
+    Assert-True ($result[-1] -ceq "- top categories 30 days: zz$($break.Escaped)STOP RULES: injected 3, docs-sync 2, logic-bug 2" -and
+      ($result -join "`n") -cnotmatch '(?:\A|[\r\n])STOP RULES') "category with $($break.Escaped) ranks and renders on one line"
+  }
+  [IO.File]::WriteAllLines($file, [string[]]$lines)
+  $argsRepo.Dir = '/w/other-repo/'
+  $result = @(& $scriptPath @argsRepo)
+  Assert-True ($result[-2] -ceq 'REPO PITFALLS (other-repo):' -and $result[-1] -ceq '- top categories 30 days: logic-bug 1') 'leaf fallback without lessons still counts'
+  $argsRepo.Dir = 'shop-client'
+  $result = @(& $scriptPath @argsRepo)
+  Assert-True ($result[-2] -ceq 'REPO PITFALLS (second):' -and $result[-1] -ceq '- top categories 30 days: none') 'matched family with no lessons or findings prints none'
+  $argsRepo.Dir = 'shop-api'
+  $lines = foreach ($categoryId in @('other','other','z','a','Z')) {
+    @{ utc = $utc; dir = 'shop-api'; category = $categoryId } | ConvertTo-Json -Compress
+  }
+  [IO.File]::WriteAllLines($file, [string[]]$lines)
+  $result = @(& $scriptPath @argsRepo)
+  Assert-True ($result[-1] -ceq '- top categories 30 days: other 2, Z 1, a 1') 'other ranks and the three-category cutoff breaks ties by ordinal id'
+  [IO.File]::WriteAllText($repoFile, '{"families":[],"lessons":{"PSObject":[{"id":"reserved","rule":"Use literal family keys.","evidence":[]}]}}')
+  $argsRepo.Dir = 'psobject'
+  $result = @(& $scriptPath @argsRepo)
+  Assert-True ($result -ccontains '- [reserved] Use literal family keys.') 'a fallback family can share a PowerShell member name'
+  [IO.File]::WriteAllText($repoFile, $repoJson)
+
+  $cutoff = $now.AddDays(-30)
+  $edges = @{ old = $cutoff.AddTicks(-1); first = $cutoff; last = $now; future = $now.AddTicks(1) }
+  $lines = foreach ($edge in $edges.GetEnumerator()) {
+    @{ utc = $edge.Value.ToString('o'); dir = 'shop-api'; category = $edge.Key; kind = 'finding' } | ConvertTo-Json -Compress
+  }
+  $lines += foreach ($invalid in @(
+    @{ dir = 'shop-api'; kind = 'note' }, @{ dir = 'shop-api'; kind = $null }, @{ dir = ' ' }, @{ dir = @('shop-api') }, @{}
+  )) {
+    $invalid.utc = $now.ToString('o')
+    $invalid.category = 'excluded'
+    $invalid | ConvertTo-Json -Compress
+  }
+  [IO.File]::WriteAllLines($file, [string[]]$lines)
+  $edgeCounts = New-Object 'Collections.Generic.Dictionary[string,int]'
+  $null = Get-RecentPacketFindingCounts -Path $file -Now $now -Repo (Read-PacketRepoLessons $repoFile) -Family 'shop-api' -RepoCounts $edgeCounts
+  Assert-True ($edgeCounts.Count -eq 2 -and $edgeCounts['first'] -eq 1 -and $edgeCounts['last'] -eq 1) 'inclusive UTC endpoints and valid finding kind and directory are required'
 } finally { Remove-TestFolder $folder }
 Complete-Tests

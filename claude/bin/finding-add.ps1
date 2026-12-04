@@ -6,7 +6,7 @@ param(
   [Parameter(ParameterSetName='Direct')][string]$Title,
   [Parameter(ParameterSetName='Direct')][string]$Location,
   [Parameter(ParameterSetName='Direct')][string]$Criterion,
-  [Parameter(ParameterSetName='Direct')][string]$RunId,
+  [string]$RunId,
   [Parameter(ParameterSetName='Direct')][string]$Quote,
   [Parameter(ParameterSetName='FromFile')][string]$FromFile,
   [string]$SpecFile,
@@ -52,6 +52,11 @@ if (-not $findings.Count) {
   if ($PSCmdlet.ParameterSetName -eq 'FromFile' -and $structured.Violations -gt 0) { exit 1 }
   return
 }
+$findingDir = Resolve-FindingDir -Dir $Dir -SpecFile $SpecFile -RunId $RunId -StateDir $StateDir
+if ($null -eq $findingDir) {
+  [Console]::Error.WriteLine('finding-add: Dir is required (give -Dir, a SpecFile under <repo>/.packets, or a RunId)')
+  exit 2
+}
 $specSha = Get-FindingSpecSha -SpecFile $SpecFile
 $source = if ($Source) { $Source.ToLowerInvariant() } elseif ($Layer -eq 2) { 'fable' } else { 'supervisor' }
 $facts = @(
@@ -61,7 +66,7 @@ $facts = @(
     $findingQuote = if ($PSCmdlet.ParameterSetName -eq 'FromFile') { $null } else { $Quote }
     New-FindingFact -Utc $utc -IdSeed $finding.title -Source $source -Layer $Layer `
       -Severity $finding.severity -Category $finding.category -Title $finding.title -Location $finding.location `
-      -Criterion $findingCriterion -Reviewer $Reviewer -Dir $Dir -SpecFile $SpecFile -SpecSha $specSha -RunId $RunId -Quote $findingQuote
+      -Criterion $findingCriterion -Reviewer $Reviewer -Dir $findingDir -SpecFile $SpecFile -SpecSha $specSha -RunId $RunId -Quote $findingQuote
   }
 )
 Add-FindingFacts -Path (Join-Path $StateDir 'findings.jsonl') -Facts $facts

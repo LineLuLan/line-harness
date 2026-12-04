@@ -2,7 +2,7 @@
 
 Packets stay under 8 KB; split bigger work.
 VALIDATE has at least one runnable command.
-Run `bin/packet-pitfalls.ps1 -Tier <tier> -Type <type>` and paste its block into the packet; add `TYPE:` to the header.
+Run `bin/packet-pitfalls.ps1 -Tier <tier> -Type <type> -Dir <repo root>` and paste its block into the packet; add `TYPE:` to the header.
 
 Run this list before you dispatch an Important or Critical packet. Fix each gap in the packet, then add the line `CHECKLIST: ok`. The `codex-do.ps1` lint enforces `DOCS CHECKED` and, for Important/Critical packets, `CHECKLIST: ok`. Lint errors exit with code 74.
 
@@ -24,3 +24,4 @@ Source: `~/.claude/state/review-ledger.log` (355 entries, 2026-09-07 to 2026-11-
 14. [scope-creep] check: FILES and NON-GOALS fence the scope, and the packet says "do not rewrite lines outside the change" (seen 8 times, e.g. the worker rewrote 11 existing doc rows shorter; a container width changed from page width to 1440).
 15. [ps51-traps] check: PowerShell scripts target 5.1 traps: array unroll in ConvertFrom-Json and @(...), quoting of paths with spaces, $PSScriptRoot in param defaults (seen 7 times, e.g. @(Invoke-RestMethod) nested the JSON array so readiness never passed).
 16. [ps51-traps] check: PowerShell syntax checks in VALIDATE call `powershell -NoProfile -File ~/.claude/bin/ps-parse-check.ps1 <file...>` (exit 0 = clean), never an inline `ParseFile(...,[ref]$null,[ref]$e)` one-liner (seen 2 times, E1 and E2: the outer shell expanded `$e` to empty, so the check could never fail).
+17. [red-first] check: "seen failing before the change" applies only to test cases whose expected behaviour changes; cases that guard unchanged behaviour must pass before and after the change, and the packet says which cases are which (seen 1 time, judge council review of K16-J, 2026-12-03).

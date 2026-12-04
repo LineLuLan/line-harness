@@ -66,6 +66,45 @@ $nullable = '[{"severity":"P3","category":"other","title":"' + ('x' * 200) + '",
 Assert-True ((Get-StructuredFindings (New-StructuredReview $nullable)).Findings.Count -eq 1) 'null fields and 200-character title accepted'
 Assert-True ((Get-StructuredFindings (New-StructuredReview ($nullable.Replace('other','custom'))) -Ontology @('custom','other')).Findings.Count -eq 1) 'explicit ontology ids used'
 
+$categories = @('logic-bug','docs-sync','other')
+$prompt = New-FindingClassifierPrompt -Findings @($block.Findings) -Categories $categories
+Assert-True ($prompt.Contains('0. [P1] Broken validation (file.ps1:12)') -and $prompt.Contains('1. [P2] Another issue (file.ps1:30)')) 'prompt numbers each finding from zero'
+Assert-True ($prompt -match 'logic-bug.*docs-sync.*other' -and $prompt -match '(?i)other.*none' -and $prompt -match '(?i)do not run commands or read files' -and $prompt.Contains('```categories') -and $prompt -match '(?i)exactly one') 'prompt specifies ontology, fallback, tool boundary and answer format'
+$open = '```categories' + "`n"
+$close = "`n" + '```'
+$singleton = $open + '[{"index":1,"category":"logic-bug"}]' + $close
+$worked = '[{"index":0,"category":"made-up"},{"index":0,"category":"docs-sync"},{"index":0,"category":"logic-bug"},{"index":"1","category":"logic-bug"},{"index":7,"category":"logic-bug"}]'
+foreach ($case in @(
+  @('no fence','missing','other,other,other'),
+  @(($open + '[]'),'missing','other,other,other'),
+  @(('````text' + "`n" + $singleton + "`n" + '````'),'missing','other,other,other'),
+  @(($singleton + "`n" + $open + '[broken' + $close),'invalid','other,other,other'),
+  @(($open + '{}' + $close),'invalid','other,other,other'),
+  @(($open + "[{'index':1,'category':'logic-bug'}]" + $close),'invalid','other,other,other'),
+  @(($open + '[{index:01,"category":"logic-bug"}]' + $close),'invalid','other,other,other'),
+  @(($open + '[]' + $close),'ok','other,other,other'),
+  @($singleton,'ok','other,logic-bug,other'),
+  @(($open + '[{"Index":0,"category":"docs-sync"},{"index":1,"CATEGORY":"other","category":"logic-bug"}]' + $close),'ok','other,logic-bug,other'),
+  @(($open + '[{"__type":"ignored","index":2,"category":"docs-sync"},{"index":1e9999,"category":"logic-bug"}]' + $close),'ok','other,other,docs-sync'),
+  @(($open + $worked + $close),'ok','docs-sync,other,other'),
+  @(($open + '[{"index":true,"category":"docs-sync"},{"index":2.0,"category":"docs-sync"},{"index":0,"category":"Docs-sync"}]' + $close),'ok','other,other,other'),
+  @(($open + '[{"index":2,"category":"other"},{"index":2,"category":"docs-sync"}]' + $close),'ok','other,other,other')
+)) {
+  $answer = ConvertFrom-FindingClassifierAnswer -Text $case[0] -Count 3 -Categories $categories
+  Assert-True ($answer.Status -ceq $case[1] -and $answer.Categories -is [string[]] -and ($answer.Categories -join ',') -ceq $case[2]) "category fence $($case[0]) -> $($case[1]) $($case[2])"
+}
+$dash = [char]0x2014
+$mojibake = -join ([char[]](0xe2,0x20ac,0x201d))
+foreach ($case in @(
+  @("Fix it $mojibake D:/w/a.ps1:71-71",'D:/w/a.ps1:71','Fix it'),
+  @("Fix it $dash D:\w\a.ps1:71",'d:/w/a.ps1:71','Fix it'),
+  @('Use A - B','x.ps1:3','Use A - B'),
+  @("Fix it $dash a.ps1:71",'D:/w/a.ps1:71',"Fix it $dash a.ps1:71"),
+  @("Fix it $dash d:/w/a.ps1:99",'D:/w/a.ps1:71','Fix it')
+)) {
+  Assert-True ((Get-CleanFindingTitle -Title $case[0] -Location $case[1]) -ceq $case[2]) "clean title: $($case[0])"
+}
+
 $fallback = @(Get-ReviewDefectCategories -OntologyPath (Join-Path $fixture 'missing.json'))
 Assert-True ($fallback.Count -eq 19 -and ($fallback -join ',') -eq ((Get-ReviewDefectCategories) -join ',')) 'fallback matches all 19 ontology ids'
 $customOntology = Join-Path $fixture 'ontology.json'
@@ -170,9 +209,25 @@ try {
   Assert-True ([IO.File]::ReadAllLines($factsPath).Count -eq $beforeCount) 'SkipModel and empty answers add no model facts or violations'
   $reviewAnswer = ''; $exitCode = 0
   $script = Join-Path $PSScriptRoot '..\bin\codex-review.ps1'
-  # Run actual gates-only entry point against a path-limited empty diff; no Codex launch.
-  $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-  $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Dir $repo -SkipModel -SkipGates -Paths '__no_such_test_path__'
+  # Keep the log outside the clean fixture repo, even when invoked by a Git hook.
+  $repo = Join-Path $fixture 'repo'
+  $gitEnv = @{}
+  try {
+    foreach ($name in 'GIT_DIR','GIT_INDEX_FILE','GIT_WORK_TREE') {
+      $gitEnv[$name] = [Environment]::GetEnvironmentVariable($name)
+      [Environment]::SetEnvironmentVariable($name, $null)
+    }
+    $null = & git -c init.defaultBranch=main init $repo
+    if ($LASTEXITCODE) { throw 'fixture git init failed' }
+    [IO.File]::WriteAllText((Join-Path $repo 'tracked.txt'), 'fixture')
+    $null = & git -C $repo add -- tracked.txt
+    if ($LASTEXITCODE) { throw 'fixture git add failed' }
+    $null = & git -C $repo -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.hooksPath=NUL commit -m fixture
+    if ($LASTEXITCODE) { throw 'fixture git commit failed' }
+    $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Dir $repo -SkipModel -SkipGates
+  } finally {
+    foreach ($name in $gitEnv.Keys) { [Environment]::SetEnvironmentVariable($name, $gitEnv[$name]) }
+  }
   $last = [IO.File]::ReadAllLines($log)[-1] | ConvertFrom-Json
   Assert-True ($LASTEXITCODE -eq 0 -and $last.verdict -eq 'PASS' -and $last.gates.typecheck -eq 'SKIP' -and $last.findings.Count -eq 0 -and $last.mode -eq 'gates-only' -and $last.criteria -eq 'n/a' -and $null -eq $last.model -and $null -eq $last.effort) 'actual SkipModel run is logged'
   # Intent: both streams use the path resolved before parsing, even if the environment changes.

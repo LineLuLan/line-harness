@@ -135,6 +135,14 @@ const fmtReset = epochSec => {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
+function grokEnabled(stateDir) {
+  if (!stateDir) return false;
+  try {
+    const marker = path.join(stateDir, 'grok.enabled');
+    return fs.statSync(marker).isFile() && fs.readFileSync(marker, 'utf8').replace(/\r?\n$/, '') === 'enabled';
+  } catch { return false; }
+}
+
 // Intent: show Grok's account and weekly quota without rendering credential fields.
 // Status: fixture-covered. Next: validate live data on the host. Blockers: none. Confidence: high.
 function grokRow(cache, nowMs = Date.now()) {
@@ -210,11 +218,14 @@ function baoSuffix(stateText, nowMs = Date.now()) {
 
 if (require.main !== module) {
   PACE = { codexPace1: 1.0, codexPace2: 1.3 };
-  module.exports = { codexHome, summarizeRuns, weeklyPace, grokRow, codexCacheSuffix, codexAutoGrok, engineSuffix, baoSuffix };
+  module.exports = { codexHome, summarizeRuns, weeklyPace, grokEnabled, grokRow, codexCacheSuffix, codexAutoGrok, engineSuffix, baoSuffix };
   return;
 }
 PACE = paceThresholds();
 
+const STATE_DIR = process.env.CODEX_DO_STATE_DIR || path.join(HOME, '.claude', 'state');
+// 2026-12-03: render and --refresh each read grok.enabled once for their own invocation.
+const GROK_ENABLED = grokEnabled(STATE_DIR);
 const CODEX_HOME = codexHome();
 const CODEX_MAIN_HOME = process.env.CODEX_ACC_MAIN_HOME || path.join(HOME, '.codex');
 const CODEX_ACCOUNT = CODEX_HOME === CODEX_MAIN_HOME ? '' : path.basename(CODEX_HOME);
@@ -260,52 +271,54 @@ if (process.argv.includes('--refresh')) {
         if (json && json.five_hour) fs.writeFileSync(USAGE_CACHE, JSON.stringify(json));
       }
     } catch {}
-    // Intent: cache only display fields from Grok billing and preserve good data on API errors.
-    // Status: implemented. Next: validate live data on the host. Blockers: none. Confidence: high.
-    try {
-      const authFile = path.join(process.env.GROK_HOME || path.join(HOME, '.grok'), 'auth.json');
-      if (!fs.existsSync(authFile)) {
-        fs.writeFileSync(GROK_CACHE, JSON.stringify({ loggedIn: false, ts: Date.now() }));
-      } else {
-        const auth = JSON.parse(fs.readFileSync(authFile, 'utf8'));
-        const entry = auth && typeof auth === 'object' ? Object.values(auth)[0] : null;
-        if (!entry) {
+    if (GROK_ENABLED) {
+      // Intent: cache only display fields from Grok billing and preserve good data on API errors.
+      // Status: implemented. Next: validate live data on the host. Blockers: none. Confidence: high.
+      try {
+        const authFile = path.join(process.env.GROK_HOME || path.join(HOME, '.grok'), 'auth.json');
+        if (!fs.existsSync(authFile)) {
           fs.writeFileSync(GROK_CACHE, JSON.stringify({ loggedIn: false, ts: Date.now() }));
         } else {
-          const { key, user_id: userId, email, expires_at: expiresAt } = entry;
-          const safeEmail = typeof email === 'string' ? email : '';
-          const expiryMs = typeof expiresAt === 'number'
-            ? (expiresAt < 1e12 ? expiresAt * 1000 : expiresAt)
-            : typeof expiresAt === 'string' ? Date.parse(expiresAt) : NaN;
-          if (expiresAt != null && expiresAt !== '' && !(expiryMs > Date.now())) {
-            // 2026-11-18: access token lives ~6 h; the grok CLI refreshes it itself on the next run (refresh_token present).
-            const refreshable = typeof entry.refresh_token === 'string' && entry.refresh_token.length > 0;
-            fs.writeFileSync(GROK_CACHE, JSON.stringify({ email: safeEmail, expired: true, refreshable, ts: Date.now() }));
-          } else if (typeof key === 'string' && key && typeof userId === 'string' && userId) {
-            const res = await fetch('https://cli-chat-proxy.grok.com/v1/billing?format=credits', {
-              headers: { Authorization: `Bearer ${key}`, 'X-XAI-Token-Auth': 'xai-grok-cli', 'x-userid': userId },
-              signal: AbortSignal.timeout(3000),
-            });
-            if (!res.ok) throw new Error('Grok billing request failed');
-            const config = (await res.json())?.config;
-            const usedPercent = config?.creditUsagePercent;
-            const period = config?.currentPeriod;
-            if (typeof usedPercent !== 'number' || !Number.isFinite(usedPercent)
-              || usedPercent < 0 || usedPercent > 100 || !period
-              || typeof period.type !== 'string' || typeof period.end !== 'string'
-              || !Number.isFinite(Date.parse(period.end))) {
-              throw new Error('Grok billing response missing quota');
+          const auth = JSON.parse(fs.readFileSync(authFile, 'utf8'));
+          const entry = auth && typeof auth === 'object' ? Object.values(auth)[0] : null;
+          if (!entry) {
+            fs.writeFileSync(GROK_CACHE, JSON.stringify({ loggedIn: false, ts: Date.now() }));
+          } else {
+            const { key, user_id: userId, email, expires_at: expiresAt } = entry;
+            const safeEmail = typeof email === 'string' ? email : '';
+            const expiryMs = typeof expiresAt === 'number'
+              ? (expiresAt < 1e12 ? expiresAt * 1000 : expiresAt)
+              : typeof expiresAt === 'string' ? Date.parse(expiresAt) : NaN;
+            if (expiresAt != null && expiresAt !== '' && !(expiryMs > Date.now())) {
+              // 2026-11-18: access token lives ~6 h; the grok CLI refreshes it itself on the next run (refresh_token present).
+              const refreshable = typeof entry.refresh_token === 'string' && entry.refresh_token.length > 0;
+              fs.writeFileSync(GROK_CACHE, JSON.stringify({ email: safeEmail, expired: true, refreshable, ts: Date.now() }));
+            } else if (typeof key === 'string' && key && typeof userId === 'string' && userId) {
+              const res = await fetch('https://cli-chat-proxy.grok.com/v1/billing?format=credits', {
+                headers: { Authorization: `Bearer ${key}`, 'X-XAI-Token-Auth': 'xai-grok-cli', 'x-userid': userId },
+                signal: AbortSignal.timeout(3000),
+              });
+              if (!res.ok) throw new Error('Grok billing request failed');
+              const config = (await res.json())?.config;
+              const usedPercent = config?.creditUsagePercent;
+              const period = config?.currentPeriod;
+              if (typeof usedPercent !== 'number' || !Number.isFinite(usedPercent)
+                || usedPercent < 0 || usedPercent > 100 || !period
+                || typeof period.type !== 'string' || typeof period.end !== 'string'
+                || !Number.isFinite(Date.parse(period.end))) {
+                throw new Error('Grok billing response missing quota');
+              }
+              fs.writeFileSync(GROK_CACHE, JSON.stringify({
+                email: safeEmail, usedPercent,
+                periodType: period.type, periodEnd: period.end,
+                prepaid: typeof config.prepaidBalance?.val === 'number' ? config.prepaidBalance.val : null,
+                expired: false, ts: Date.now(),
+              }));
             }
-            fs.writeFileSync(GROK_CACHE, JSON.stringify({
-              email: safeEmail, usedPercent,
-              periodType: period.type, periodEnd: period.end,
-              prepaid: typeof config.prepaidBalance?.val === 'number' ? config.prepaidBalance.val : null,
-              expired: false, ts: Date.now(),
-            }));
           }
         }
-      }
-    } catch {}
+      } catch {}
+    }
     try { refreshCodexUsage(); } catch {}
     // No process.exit() here: exiting while undici tears down its sockets
     // trips a libuv assertion on Windows. Let the event loop drain naturally.
@@ -418,7 +431,7 @@ const cost = Number((data.cost && data.cost.total_cost_usd) || 0).toFixed(2);
 const cwd = (data.workspace && data.workspace.current_dir) || data.cwd || process.cwd();
 
 // kick a background refresh when either cache is stale (never blocks render)
-if (!freshClaude(USAGE_CACHE, 60_000) || !fresh(CODEX_CACHE, 60_000) || !fresh(GROK_CACHE, 300_000)) {
+if (!freshClaude(USAGE_CACHE, 60_000) || !fresh(CODEX_CACHE, 60_000) || (GROK_ENABLED && !fresh(GROK_CACHE, 300_000))) {
   try {
     spawn(process.execPath, [__filename, '--refresh'], { detached: true, stdio: 'ignore' }).unref();
   } catch {}
@@ -596,20 +609,18 @@ if (dispatches) {
   l3 += `${SEP}${SAGE}➜ ${dispatches}${RESET}`;
 }
 // Intent: K5e criterion 5 - engine mode after the quota part; never throws, missing files = no suffix. Status: K5e. Next: host render. Blockers: none. Confidence: statusline-engine tests.
-try {
-  const engineState = process.env.CODEX_DO_STATE_DIR || path.join(HOME, '.claude', 'state');
+if (GROK_ENABLED) {
   let engineText = null;
-  try { engineText = fs.readFileSync(path.join(engineState, 'engine.txt'), 'utf8'); } catch {}
-  l3 += engineSuffix(engineText, codexUsage, Number.isFinite(PACE.codexUsed3) ? PACE.codexUsed3 : 95);
-} catch {}
+  try { engineText = fs.readFileSync(path.join(STATE_DIR, 'engine.txt'), 'utf8'); } catch {}
+  try { l3 += engineSuffix(engineText, codexUsage, Number.isFinite(PACE.codexUsed3) ? PACE.codexUsed3 : 95); } catch {}
+}
 try {
   let baoText = null;
   try { baoText = fs.readFileSync(process.env.BAO_CODEX_STATE || path.join(HOME, '.claude', 'state', 'bao-codex.json'), 'utf8'); } catch {}
   l3 += baoSuffix(baoText);
 } catch {}
 try {
-  const stateDir = process.env.CODEX_DO_STATE_DIR || path.join(HOME, '.claude', 'state');
-  const runs = summarizeRuns(stateDir, Date.now());
+  const runs = summarizeRuns(STATE_DIR, Date.now());
   const parts = [];
   if (runs.running) parts.push(`${SLATE}\u2699 ${runs.running} run (${runs.oldestRunningMin}m)${RESET}`);
   if (runs.stale) parts.push(`${AMBER}\u26a0 ${runs.stale} stale${RESET}`);
@@ -619,9 +630,9 @@ try {
 
 // === Line 3b: Grok account + weekly quota ===
 let l3b = '';
-try {
-  l3b = grokRow(JSON.parse(fs.readFileSync(GROK_CACHE, 'utf8')));
-} catch {}
+if (GROK_ENABLED) {
+  try { l3b = grokRow(JSON.parse(fs.readFileSync(GROK_CACHE, 'utf8'))); } catch {}
+}
 
 // === Line 4: workspace + branch + recent skills/MCP ===
 let l4 = `  ${STEEL}📁 ${path.basename(cwd) || cwd}${RESET}`;
