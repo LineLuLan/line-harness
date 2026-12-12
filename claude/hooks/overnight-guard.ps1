@@ -13,23 +13,9 @@ if ($Mode -eq 'prompt') {
   # Background-task notifications (<task-notification>) and slash commands also fire UserPromptSubmit; they are not Line (found 2026-12-04).
   if ($null -eq $request.prompt -or ([string]$request.prompt).TrimStart() -match '^[<\/]' -or $request.prompt -match 'qua dem|qua \u0111\u00eam|toi ngu|t\u00f4i ng\u1ee7|overnight') { exit 0 }
   $archive = Join-Path $state ('overnight.off-' + (Get-Date -Format yyyyMMdd-HHmmss))
-  # Only the prompt that claims the flag should disable the task and announce the change.
+  # Only the prompt that claims the flag should announce the change.
   try { Move-Item -LiteralPath $flag -Destination $archive -Force -ErrorAction Stop } catch { exit 0 }
-  $scheduler = if ($env:OVERNIGHT_SCHTASKS) { $env:OVERNIGHT_SCHTASKS } else { 'schtasks.exe' }
-  $arguments = '/change /tn claude-overnight-watchdog /disable'
-  if ([IO.Path]::GetExtension($scheduler) -eq '.ps1') {
-    $arguments = "-NoProfile -NonInteractive -File `"$scheduler`" $arguments"
-    $scheduler = Join-Path $PSHOME 'powershell.exe'
-  }
-  $task = $null
-  try {
-    $task = Start-Process -FilePath $scheduler -ArgumentList $arguments -WindowStyle Hidden -PassThru -ErrorAction Stop
-    if (-not $task.WaitForExit(850)) { $task.Kill(); throw 'timed out' }
-    if ($task.ExitCode -ne 0) { throw "exit $($task.ExitCode)" }
-  } catch {
-    Add-Content -LiteralPath (Join-Path $state 'overnight-watchdog.log') -Value ("{0:yyyy-MM-dd HH:mm:ss} watchdog disable failed: {1}" -f (Get-Date), $_.Exception.Message) -Encoding utf8 -ErrorAction SilentlyContinue
-  } finally { if ($task) { $task.Dispose() } }
-  '[overnight] Line is back: overnight flag cleared, watchdog disabled.'
+  '[overnight] Line is back: overnight flag cleared.'
   exit 0
 }
 if ($Mode -eq 'ask') {

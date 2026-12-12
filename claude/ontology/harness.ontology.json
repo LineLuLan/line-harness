@@ -519,8 +519,8 @@
       {
         "id": "astra",
         "side": "codex",
-        "name": "GPT-6.2 Astra",
-        "slug": "gpt-6.2-astra",
+        "name": "GPT-6.3 Astra",
+        "slug": "gpt-6.3-astra",
         "defaultEffort": "high",
         "fallbackEffort": "xhigh"
       },
@@ -574,8 +574,8 @@
           2,
           3
         ],
-        "layer2": "gpt-6.2-astra (mandatory); a Fable subagent only if Astra is FAIL or UNKNOWN",
-        "preRead": "gpt-6.2-astra read-only reads the packet before dispatch"
+        "layer2": "gpt-6.3-astra (mandatory); a Fable subagent only if Astra is FAIL or UNKNOWN",
+        "preRead": "gpt-6.3-astra read-only reads the packet before dispatch"
       },
       {
         "id": "Critical",
@@ -585,8 +585,8 @@
           2,
           3
         ],
-        "layer2": "gpt-6.2-astra for the design, the code and every re-review; one Fable 5.2 subagent on the final diff after Astra PASS",
-        "preRead": "gpt-6.2-astra read-only",
+        "layer2": "gpt-6.3-astra for the design, the code and every re-review; one Fable 5.2 subagent on the final diff after Astra PASS",
+        "preRead": "gpt-6.3-astra read-only",
         "approval": "Line approves in writing"
       },
       {
@@ -776,7 +776,7 @@
       {
         "id": "C1",
         "test": "pace > codexPace1 (to codexPace2) or used codexUsed1..codexUsed2-1",
-        "route": "Standard-B with <= 3 files and a runnable VALIDATE goes to `gpt-6.2-sol` high. No Codex exploration (Claude Explore subagent). Layer 2 stays `gpt-6.2-astra`.",
+        "route": "Standard-B with <= 3 files and a runnable VALIDATE goes to `gpt-6.2-sol` high. No Codex exploration (Claude Explore subagent). Layer 2 stays `gpt-6.3-astra`.",
         "label": "Pace > {codexPace1} to {codexPace2}, used {codexUsed1}-{codexUsed2-1}%"
       },
       {
@@ -841,14 +841,14 @@
     ],
     "labels": {
       "sol": "gpt-6.2-sol high",
-      "astra": "gpt-6.2-astra high",
-      "astraNr": "gpt-6.2-astra high (no resumes)",
-      "luna": "gpt-6.2-sol high then gpt-6.2-astra xhigh",
-      "sbCond": "gpt-6.2-sol high if <=3 files and runnable VALIDATE, else gpt-6.2-astra high",
+      "astra": "gpt-6.3-astra high",
+      "astraNr": "gpt-6.3-astra high (no resumes)",
+      "luna": "gpt-6.2-sol high then gpt-6.3-astra xhigh",
+      "sbCond": "gpt-6.2-sol high if <=3 files and runnable VALIDATE, else gpt-6.3-astra high",
       "opus": "Opus subagent",
       "explore": "Claude Explore subagent",
       "fable": "Fable subagent",
-      "l2astra": "gpt-6.2-astra",
+      "l2astra": "gpt-6.3-astra",
       "acctSwitch": "Switch Codex account (codex-acc.ps1 use); all accounts out: Opus subagent"
     },
     "matrix": {
@@ -919,7 +919,7 @@
       "critical": "Opus supervisor; one Fable 5.2 subagent reviews the final diff after Astra PASS"
     },
     "stopText": "No new packets; report to Line",
-    "fallback": "gpt-6.2-astra xhigh, one attempt, then replan. Never start at xhigh.",
+    "fallback": "gpt-6.3-astra xhigh, one attempt, then replan. Never start at xhigh.",
     "k5Banner": "Claude 5-hour >= {claude5Used}%: finish the current check, update the handoff, pause Claude work until the window resets"
   },
   "alerts": {
@@ -1156,6 +1156,22 @@
         "enforces": [
           "overnight-no-idle"
         ]
+      },
+      {
+        "event": "SessionStart",
+        "script": "session-registry.ps1"
+      },
+      {
+        "event": "SessionEnd",
+        "script": "session-registry.ps1"
+      },
+      {
+        "event": "PreToolUse",
+        "matcher": "mcp__plane__.*",
+        "script": "plane-write-guard.ps1",
+        "enforces": [
+          "plane-write-review"
+        ]
       }
     ],
     "codex": [
@@ -1262,6 +1278,15 @@
       "note": "Origin: sessions ea625a11 (dialog, 5.7 h idle) and 82b631d0 (watcher with '-Runs a,b' never matched, 4.8 h idle) on 2026-12-04."
     },
     {
+      "id": "plane-write-review",
+      "text": "Plane MCP: read actions pass; every write asks Line first unless ~/.claude/plane-auto-writes.json lists it; unknown or missing actions ask.",
+      "date": "2026-12-11",
+      "enforcement": "HOOK",
+      "enforcedBy": [
+        "plane-write-guard.ps1",
+        "claude/bin/tests/plane-write-guard-selftest.ps1"
+      ]
+    },    {
       "id": "critical-fable52",
       "text": "Every Fable step uses Fable 5.2 (Line, 2026-11-15).",
       "date": "2026-11-14",
@@ -1325,11 +1350,11 @@
     ],
     [
       "Important (multi-file, API contract, shared module)",
-      "1 + 2 (`gpt-6.2-astra`, mandatory; a Fable subagent only if Astra is FAIL or UNKNOWN) + 3"
+      "1 + 2 (`gpt-6.3-astra`, mandatory; a Fable subagent only if Astra is FAIL or UNKNOWN) + 3"
     ],
     [
       "Critical (security, payment, auth, migration)",
-      "1 + 2 (`gpt-6.2-astra` for the design, the code and every re-review; one Fable subagent on the final diff after Astra PASS) + 3 + Line approves in writing"
+      "1 + 2 (`gpt-6.3-astra` for the design, the code and every re-review; one Fable subagent on the final diff after Astra PASS) + 3 + Line approves in writing"
     ]
   ]
 }

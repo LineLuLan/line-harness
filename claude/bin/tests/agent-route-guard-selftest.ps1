@@ -44,7 +44,7 @@ function Assert-Deny($label, $output, $rule, $expectedPct = 7) {
     foreach ($term in @(
         $rule, "Codex weekly usage is $expectedPct%.",
         'powershell -NoProfile -File C:\Users\ADMIN\.claude\bin\codex-review.ps1 -Dir <repo root> -SpecFile <packet>',
-        'powershell -NoProfile -File C:\Users\ADMIN\.claude\bin\codex-do.ps1 -Dir <repo root> -SpecFile <packet> -Sandbox read-only -Model gpt-6.2-astra',
+        'powershell -NoProfile -File C:\Users\ADMIN\.claude\bin\codex-do.ps1 -Dir <repo root> -SpecFile <packet> -Sandbox read-only -Model gpt-6.3-astra',
         'FABLE-OK: critical-final|astra-fail|root-cause|line-asked|council|hard-impl', 'CLAUDE-OK: <reason>',
         "hard-impl needs a LINE-OK: <Line's approval> line."
     )) {

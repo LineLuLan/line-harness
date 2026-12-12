@@ -23,37 +23,15 @@ try {
     if (($now - [double]$cache['ts']) -gt 900) { exit 0 }
     # Floor, not [int]: [int] rounds 59.6 up to 60 and would fire one step early.
     $pct = [int][math]::Floor([double]$cache['pct'])
-    $fullWindow = 1000000
-    $compactWindow = $null
-    $settingsPath = $env:CONTEXT_GUARD_SETTINGS
-    if (-not $settingsPath) {
-        $settingsPath = [IO.Path]::Combine($env:USERPROFILE, '.claude', 'settings.json')
-    }
-    if ([IO.File]::Exists($settingsPath)) {
-        try {
-            $settings = $json.DeserializeObject([IO.File]::ReadAllText($settingsPath))
-            $entries = @($settings)
-            if ($settings['modelSettings'] -is [Collections.IDictionary]) {
-                $entries += @($settings['modelSettings'].get_Values())
-            }
-            foreach ($entry in $entries) {
-                if ($entry -isnot [Collections.IDictionary]) { continue }
-                $tokens = 0L
-                if ([long]::TryParse([string]$entry['autoCompactWindow'], [ref]$tokens) -and $tokens -gt 0 -and
-                    ($null -eq $compactWindow -or $tokens -lt $compactWindow)) { $compactWindow = $tokens }
-            }
-        }
-        catch { } # An unreadable settings file uses the full-window fallback.
-    }
-    if ($null -eq $compactWindow) { $compactWindow = $fullWindow }
-    $compactPct = 100 * [decimal]$compactWindow / $fullWindow
-    $threshold = [math]::Floor(0.8d * $compactPct)
+    # Claude Code 2.1.336+ (verified 2026-12-05): used_percentage is already a share of the
+    # auto-compact window, not of the full 1M window. Line 2026-12-05: show ctx as % of that limit.
+    $threshold = 80
     $override = 0
     if ([int]::TryParse($env:CONTEXT_GUARD_PCT, [ref]$override) -and $override -ge 1 -and $override -le 99) {
         $threshold = $override
     }
     if ($pct -lt $threshold) { exit 0 }
-    $reminder = "[CONTEXT $pct% - compaction at about $compactPct%] Update the newest .handoff file now (silently, no question to Line), then continue. After a large task finishes, also write the handoff before replying."
+    $reminder = "[CONTEXT $pct% of the auto-compact limit] Update the newest .handoff file now (silently, no question to Line), then continue. After a large task finishes, also write the handoff before replying."
     [Console]::Out.WriteLine($reminder)
 }
 catch {}

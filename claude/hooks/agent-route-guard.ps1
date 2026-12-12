@@ -101,7 +101,7 @@ try {
             'For review, run the following command.'
             'powershell -NoProfile -File C:\Users\ADMIN\.claude\bin\codex-review.ps1 -Dir <repo root> -SpecFile <packet>'
             'For pre-read, design or analysis, run the following command.'
-            'powershell -NoProfile -File C:\Users\ADMIN\.claude\bin\codex-do.ps1 -Dir <repo root> -SpecFile <packet> -Sandbox read-only -Model gpt-6.2-astra'
+            'powershell -NoProfile -File C:\Users\ADMIN\.claude\bin\codex-do.ps1 -Dir <repo root> -SpecFile <packet> -Sandbox read-only -Model gpt-6.3-astra'
             "Prompt overrides are FABLE-OK: $fableReasons or CLAUDE-OK: <reason>."
             "hard-impl needs a LINE-OK: <Line's approval> line."
         ) -join "`n"

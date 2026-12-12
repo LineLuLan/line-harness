@@ -22,6 +22,7 @@
 - [RAM leak investigation](ram-leak-investigation.md) — ĐÓNG ÁN: zombie leak do driver AMD 780M 2023, fix = Adrenalin 26.7.1; còn: rollback OEM+Vanguard, hạ cap Docker
 - [learn skill](learn-skill.md) — skill `learn` (2026-08-27): HTML explainer 4 tầng, codegraph + context7 bắt buộc; CHƯA có trong KitsMap installer
 - [Artifact có điều kiện](no-artifact-delivery.md) — 3/12 Line: artifact CHỈ khi Line gọi đích danh trong hội thoại; mặc định vẫn là file local + mở browser
+- **12/12/2026 ASTRA 6.3**: Line chốt đổi mọi vai Astra sang `gpt-6.3-astra` (bench mù hòa 139 vs 140/160, nhanh hơn ~8%); không có gpt-6.3-sol nên Sol vẫn 6.2; config.toml 3 acc + CLAUDE.md + ontology + codex-review/judge-council đã đổi; backup bản cũ trong scratchpad phiên 0954970a (bak-switch63).
 - **20/11/2026 MODEL UPGRADE**: Codex CLI 0.171.0; benchmark 4 task × 3 model (Fable chấm mù): gpt-6.2-astra thay gpt-6-astra (133 vs 130/160, nhanh hơn, ít token hơn), gpt-6.2-sol thay gpt-6-sol cho Standard-A (137/160 nhưng tốn ~2.3x token). ~/.codex/config.toml model = gpt-6.2-astra. Kết quả: D:\01_Workspaces\bench\RESULTS.md. Dòng dưới là lịch sử.
 - [Codex GPT-6 Astra](codex-gpt6-astra.md) — 28/9 chốt: Skip + Standard-A = `gpt-6-sol` high (mặc định); Standard-B + Important + Critical = `gpt-6-astra` high (-Model); xhigh khi fail; khám phá Luna max rồi Sol ultra; reviewer Astra; ledger có tier con, xét sau 20 dòng Standard-B
 - [BSOD streak 2026-09](bsod-streak-2026-09.md) — 7/9: BIOS M3CN50WW xong, codec Realtek cài lại (chờ reboot), Vanguard On-Demand bỏ qua theo Line; theo dõi crash mới sau 02:00 7/9
@@ -49,4 +50,7 @@
 - [Grok tạm ẩn](feedback-no-auto-grok.md) — 3/12 Line: không sài Grok nữa, tạm ẩn (khóa, giữ code); Codex hết thì đổi acc, hết cả 3 thì Opus + báo Line
 - [CI snapshot refs allowed](twohearts-ci-snapshot-refs-allowed.md) — 3/12 Line: được tạo refs/ci/snap-* + nhánh local ci/snap-* (không push, không đụng nhánh làm việc)
 - [Codex plugin env patch](codex-plugin-env-append-patch.md) — 4/12: plugin codex 1.0.6 ghi nối env mỗi lần compact -> Bash/Monitor lỗi EOF; đã vá appendEnvVar, áp lại sau khi update plugin
-- [Overnight zombie fix](overnight-zombie-fix.md) — 4/12: 2 phiên đứng 4-6h (AskUserQuestion khi Line ngủ; watcher -Runs "a,b"); chống bằng overnight.on + overnight-guard hook + bin/wait-runs.ps1 -MaxMin 40
+- [Overnight zombie fix](overnight-zombie-fix.md) — 4/12: 2 phiên đứng 4-6h (AskUserQuestion khi Line ngủ; watcher -Runs "a,b"); chống bằng overnight.on + overnight-guard hook + bin/wait-runs.ps1 -MaxMin 40; 5/12 watchdog LUÔN BẬT mở lại phiên chết vì RAM
+- [STA progress tracker](feedback-sta-progress-tracker.md) — 9/12 Line: artifact Store Team Access có mục tiến độ, cập nhật sau mỗi task xong; hiện 403 không có quyền ghi
+- [TwoHearts Plane PM](twohearts-plane-pm.md) — 11/12: Plane tự host <internal plane host>/twohearts-pm, MCP `plane` đã nối; Line theo dõi + chỉnh workspace tại đây; đọc tự do, tự ghi bình luận + đổi state, ghi khác hỏi Line (plane-write-guard)
+- [Không dừng trước hạn](feedback-no-stop-before-deadline.md) — 5/12 Line: lệnh nền bị tắt vì RAM thì không chạy lại lệnh đó, nhưng làm tiếp việc khác tới giờ Line giao

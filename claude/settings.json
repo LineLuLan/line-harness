@@ -196,6 +196,16 @@
                                                            "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\ADMIN\\.claude\\hooks\\overnight-guard.ps1\" -Mode ask"
                                                        }
                                                    ]
+                                     },
+                                     {
+                                         "matcher":  "mcp__plane__.*",
+                                         "hooks":  [
+                                                       {
+                                                           "type":  "command",
+                                                           "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\ADMIN\\.claude\\hooks\\plane-write-guard.ps1\"",
+                                                           "timeout":  10
+                                                       }
+                                                   ]
                                      }
                                  ],
                   "PostToolUse":  [
@@ -325,6 +335,11 @@
                                                            "command":  "node \"C:\\Users\\ADMIN\\.claude\\hooks\\inel-event.js\"",
                                                            "timeout":  10,
                                                            "async":  true
+                                                       },
+                                                       {
+                                                           "type":  "command",
+                                                           "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\ADMIN\\.claude\\hooks\\session-registry.ps1\" -Mode end",
+                                                           "timeout":  10
                                                        }
                                                    ]
                                      }
@@ -348,6 +363,12 @@
                                                              "type":  "command",
                                                              "command":  "node \"C:\\Users\\ADMIN\\.claude\\bin\\ontology-check.js\" --hook --repo D:/01_Workspaces/line-harness",
                                                              "timeout":  10
+                                                         },
+                                                         {
+                                                             "type":  "command",
+                                                             "command":  "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\ADMIN\\.claude\\hooks\\session-registry.ps1\" -Mode start",
+                                                             "timeout":  10,
+                                                             "async":  true
                                                          }
                                                      ]
                                        },

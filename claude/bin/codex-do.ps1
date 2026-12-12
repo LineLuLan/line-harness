@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Delegate an implementation / GitHub task to Codex (GPT-6.2 Sol by default; -Model gpt-6.2-astra for Standard-B, Important, Critical).
+  Delegate an implementation / GitHub task to Codex (GPT-6.2 Sol by default; -Model gpt-6.3-astra for Standard-B, Important, Critical).
 
 .DESCRIPTION
   Detached by default: WMI launches a wrapper outside Claude Code's background process
@@ -141,7 +141,7 @@ param(
   [switch]$NoRamCheck,
   [ValidateSet('','low','medium','high','xhigh','max','ultra')]
   [string]$Effort = '',            # explicit reasoning effort; wins over -Fast (Line 2026-09-19: Terra ultra for exploration, Astra xhigh for super-hard)
-  [string]$Model = 'gpt-6.2-sol',     # Line 2026-09-28: Sol for Skip + Standard-A; pass -Model gpt-6.2-astra for Standard-B, Important, Critical; gpt-6-luna for exploration tier 1. Line 2026-11-20: 6.2
+  [string]$Model = 'gpt-6.2-sol',     # Line 2026-09-28: Sol for Skip + Standard-A; pass -Model gpt-6.3-astra for Standard-B, Important, Critical; gpt-6-luna for exploration tier 1. Line 2026-11-20: 6.2
   [Parameter(Position = 0, ValueFromRemainingArguments = $true)]
   [string[]]$Prompt
 )

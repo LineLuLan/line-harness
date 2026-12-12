@@ -145,7 +145,7 @@ function Last-Run { (Get-Content -LiteralPath $ledger -Tail 1) | ConvertFrom-Jso
 function Test-ModelAliases {
   $packets = @(
     @('panel astra,sol,opus','panel Name1,Name2,Name3',3),
-    @('gpt-6.2-astra wrote it; Astra again','Name1 wrote it; Name1 again',2),
+    @('gpt-6.3-astra wrote it; Astra again','Name1 wrote it; Name1 again',2),
     @('claude-opus-5-5 and Opus and Claude','Name1 and Name1 and Name2',3),
     @('Codex GPT grok-4.1 Grok claude-fable-5-2 Fable','Name1 Name2 Name3 Name3 Name4 Name4',6)
   )
@@ -190,7 +190,7 @@ function Test-TierPanels {
   Check ($code -eq 0 -and ((Last-Run).judges -join ',') -ceq 'astra,sol') 'Important explicit panel'
   Case OpusAuthor packet @('-Tier','Important','-AuthorModel','claude-opus-5-5')
   Check ($code -eq 0 -and ((Last-Run).judges -join ',') -ceq 'astra,sol' -and $output.Contains('removed author judge: opus')) 'Important default panel removes Opus author'
-  Case AstraAuthor packet @('-Tier','Important','-AuthorModel','gpt-6.2-astra')
+  Case AstraAuthor packet @('-Tier','Important','-AuthorModel','gpt-6.3-astra')
   Check ($code -eq 0 -and ((Last-Run).judges -join ',') -ceq 'sol,opus') 'Important default panel removes Astra author'
 }
 function Test-SeatSelection {
@@ -244,7 +244,7 @@ if ($claude) {
   $expected = @('-p','--model',$model,'--max-turns','1','--output-format','json')
 } else {
   $argv = [IO.File]::ReadAllLines((Join-Path $work 'codex.argv'))
-  $expected = @('exec','--json','--sandbox','read-only','-m',"gpt-6.2-$id",'-c','model_reasoning_effort="high"',
+  $expected = @('exec','--json','--sandbox','read-only','-m',(@{astra='gpt-6.3-astra'; sol='gpt-6.2-sol'})[$id],'-c','model_reasoning_effort="high"',
     '--skip-git-repo-check','-o',$answer,'-C',$work,'-')
 }
 if (($argv -join '|') -cne ($expected -join '|')) { throw "Unexpected argv [$argv]" }
@@ -588,7 +588,7 @@ try {
   Check ($output -match '(?im)^.*C1.*insufficient' -and $output -match 'position-unstable') 'F6 lost cell'
   Case F7 packet @('-AuthorModel','astra')
   Check ($code -eq 4) 'F7 too few'
-  Case F7 packet @('-AuthorModel','gpt-6.2-astra','-Judges','ASTRA,sol,opus,Sol')
+  Case F7 packet @('-AuthorModel','gpt-6.3-astra','-Judges','ASTRA,sol,opus,Sol')
   Decision F7 packet READY 0
   Check (!(Test-Path "$env:JC_TEST_CASE/astra-A.started") -and @(Get-ChildItem $env:JC_TEST_CASE -Filter '*.started').Count -eq 2) 'F7 exclusion'
   Case F8
@@ -607,10 +607,10 @@ try {
   Case F11
   Check ($code -eq 2 -and $output -match 'discarded-evidence: 1') F11
   $ticks = ([string][char]96) * 3
-  Put $source ("gpt-6.2-astra and Claude **Fast** __fix__ " + [char]0x2705 + "`n`n`n`n* item a_b`n$ticks`n**keep**`n$ticks")
+  Put $source ("gpt-6.3-astra and Claude **Fast** __fix__ " + [char]0x2705 + "`n`n`n`n* item a_b`n$ticks`n**keep**`n$ticks")
   Case F12
   $prompt = [IO.File]::ReadAllText("$env:JC_TEST_CASE/astra-A.prompt").Replace("`r`n","`n")
-  Check ($prompt -cnotmatch '(?i)gpt-6.2-astra|Claude' -and $prompt.Contains("Name1 and Name2 Fast fix `n`n* item a_b") -and $prompt.Contains('**keep**') -and $output -match 'anonymized: 2') F12
+  Check ($prompt -cnotmatch '(?i)gpt-6.3-astra|Claude' -and $prompt.Contains("Name1 and Name2 Fast fix `n`n* item a_b") -and $prompt.Contains('**keep**') -and $output -match 'anonymized: 2') F12
   Case Docs docs
   Decision 'docs mode' docs GOOD 0
   Check ([IO.File]::ReadAllText("$env:JC_TEST_CASE/astra-A.prompt").Contains('**Fast**')) 'docs style retained'

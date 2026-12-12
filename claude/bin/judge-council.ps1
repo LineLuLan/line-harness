@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 # Inline code spans are exempt from style normalization by design (fix1).
 # Known limits (K17-C1 review, 2026-12-04; CLI output has fixed keys): envelope and usage keys are read
 # case-insensitively, and a usage object with an empty key name makes ConvertFrom-Json reject the envelope.
-$JudgeModels = @{astra='gpt-6.2-astra'; sol='gpt-6.2-sol'; opus='opus'; fable='fable'}
+$JudgeModels = @{astra='gpt-6.3-astra'; sol='gpt-6.2-sol'; opus='opus'; fable='fable'}
 $JudgeModels.critic = $JudgeModels.opus
 $utf8 = New-Object Text.UTF8Encoding($false)
 $invariant = [Globalization.CultureInfo]::InvariantCulture
