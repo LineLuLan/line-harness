@@ -26,7 +26,7 @@ function Get-ApplicablePacketLessons {
 function Get-PacketSections {
   param([AllowEmptyString()][string]$Text)
   $sections = @{}
-  $keys = 'GOAL|BUSINESS REASON|CONTEXT|SUCCESS CRITERIA|FILES|PATTERNS|CONSTRAINTS|NON-GOALS|DONE WHEN|VALIDATE|STOP RULES|ROLLBACK|TIER|KNOWN PITFALLS|PACKET CHECK|CHECKLIST|DOCS CHECKED'
+  $keys = 'GOAL|BUSINESS REASON|CONTEXT|SUCCESS CRITERIA|ORACLE|SAFETY FACT|FILES|PATTERNS|CONSTRAINTS|NON-GOALS|DONE WHEN|VALIDATE|STOP RULES|ROLLBACK|TIER|KNOWN PITFALLS|PACKET CHECK|CHECKLIST|DOCS CHECKED'
   $heading = '(?i)^[#>*\s-]*(?<key>(?:' + $keys + ')(?:\s*/\s*(?:' + $keys + '))*)(?:\*\*)?\s*(?:\([^)\r\n]*\)\s*)?:\s*(?:\*\*)?\s*(?<value>.*)$'
   $current = ''
   $tier = $null
@@ -49,7 +49,8 @@ function Get-PacketSections {
       $value = $Matches['value']
       foreach ($key in $current) {
         if ($key -in @('PACKET CHECK','CHECKLIST') -and $value -match '^ok\b') { $markers[$key] = $true }
-        if (-not $sections.ContainsKey($key)) { $sections[$key] = New-Object 'Collections.Generic.List[string]' }
+        # A later SAFETY FACT supersedes the earlier section for both lint and review.
+        if ($key -eq 'SAFETY FACT' -or -not $sections.ContainsKey($key)) { $sections[$key] = New-Object 'Collections.Generic.List[string]' }
         $sections[$key].Add($value)
         if ($key -eq 'TIER' -and $null -eq $tier) {
           $tier = Get-PacketTier $value
@@ -60,6 +61,14 @@ function Get-PacketSections {
   }
   if ($null -ne $inlineType) { $type = $inlineType }
   return [pscustomobject]@{ Sections = $sections; Tier = $tier; Type = $type; Markers = $markers }
+}
+
+# Intent: keep the exemption identical in lint and review. Status: shared. Next: host checks.
+# Blockers: none. Confidence: reason length and captured reviewer stdin tests.
+function Test-SafetyFactExemption {
+  param([string]$Value)
+  if ($Value -notmatch '(?s)^n/a - (.*)$') { return $false }
+  return $Matches[1].Trim().Length -ge 10
 }
 
 # Intent: keep lint's path tokenizer as the shared source. Status: unchanged regex. Next: install. Blockers: none. Confidence: path-count fixtures.
@@ -125,6 +134,19 @@ function Test-Packet {
   }
   foreach ($name in @('GOAL','SUCCESS CRITERIA','FILES','CONSTRAINTS','DONE WHEN','VALIDATE','STOP RULES','DOCS CHECKED')) {
     if (-not $sections.ContainsKey($name)) { $errors.Add("Missing ${name}: heading.") }
+  }
+  $requiresProof = $tier -in @('Important','Critical')
+  $oracle = ($sections['ORACLE'] -join "`n").Trim()
+  if (-not $oracle -or $oracle -match '^n/a\b') {
+    if ($requiresProof) { $errors.Add('Missing ORACLE: heading.') }
+    elseif ($tier -eq 'Standard-B') { $warnings.Add('Missing ORACLE: heading.') }
+  }
+  if ($requiresProof) {
+    $fact = ($sections['SAFETY FACT'] -join "`n").Trim()
+    if (-not $fact) { $errors.Add('Missing SAFETY FACT: heading.') }
+    elseif ($fact -match '^n/a\b' -and -not (Test-SafetyFactExemption $fact)) {
+      $errors.Add('SAFETY FACT n/a needs a reason.')
+    }
   }
   foreach ($name in @('PACKET CHECK', 'CHECKLIST')) {
     if ($name -eq 'CHECKLIST' -and $tier -notmatch '^(Important|Critical)\b') { continue }

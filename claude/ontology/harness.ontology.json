@@ -1,7 +1,7 @@
 {
   "$comment": "Line Harness ontology: the single source for routing, quota, review and permission rules. Consumers: Line Hub (routeAdvice, alert RULES), CLAUDE.md generated blocks, ontology-check sensor. Edit here, then run ontology-check --write. Owner: Line. Values copied from the live system on 2026-11-15.",
-  "version": "1.5.1",
-  "updated": "2026-11-20",
+  "version": "1.6.0",
+  "updated": "2026-12-23",
   "defectCategories": [
     {
       "id": "contradiction",
@@ -473,6 +473,48 @@
         "e4728a81cbfc9dd7"
       ],
       "added": "2026-12-04"
+    },
+    {
+      "id": "docs-list-and-match",
+      "category": "docs-sync",
+      "rule": "List every doc that quotes the changed behaviour (SPEC, ACCESS_MODEL, README, breadcrumb blocks) in FILES, add a DONE WHEN line that each listed doc matches the new code, and cite symbols, not line numbers.",
+      "appliesTo": {
+        "types": [
+          "*"
+        ],
+        "tiers": [
+          "*"
+        ]
+      },
+      "status": "certified",
+      "evidence": [
+        "8ffdd6dd639e7975",
+        "d054196056ec1f7c",
+        "2802d89d2f944eed",
+        "70a60daaabaea5d3"
+      ],
+      "added": "2026-12-23"
+    },
+    {
+      "id": "real-output-first",
+      "category": "real-path",
+      "rule": "Capture one sample of the real dependency's output (CLI, HTTP handler, DB wiring) as a fixture before writing the parser or handler, and add one VALIDATE line that runs against the real dependency, not only mocks.",
+      "appliesTo": {
+        "types": [
+          "*"
+        ],
+        "tiers": [
+          "*"
+        ]
+      },
+      "status": "certified",
+      "evidence": [
+        "e4a70c1fc2550690",
+        "cb899a999bc1cd5c",
+        "eb1313274e909d9e",
+        "21086f176e25caa2"
+      ],
+      "added": "2026-12-23"
     }
   ],
   "metrics": {
@@ -1021,6 +1063,10 @@
       {
         "event": "SessionStart",
         "script": "usage-review-due.ps1"
+      },
+      {
+        "event": "SessionStart",
+        "script": "docker-gc-due.ps1"
       },
       {
         "event": "PreToolUse",

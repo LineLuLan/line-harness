@@ -1,0 +1,6 @@
+{
+  "name": "progress-board",
+  "version": "0.1.0",
+  "description": "Show this session’s plan, current task, requests for Line and Codex runs in a live pane.",
+  "types": "./types/index.d.ts"
+}

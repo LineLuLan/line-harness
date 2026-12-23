@@ -161,18 +161,24 @@ function proposeLessons(o, opts, info) {
   try { text = fs.readFileSync(file, 'utf8'); }
   catch (e) { if (e.code !== 'ENOENT') info.push(`findings unreadable: ${e.code}`); return; }
   const now = Date.now(), cutoff = now - 14 * 86400000, counts = new Map();
+  let missingBlocks = 0;
   for (const line of text.split(/\r?\n/)) {
     let row;
     try { row = JSON.parse(line); } catch { continue; }
-    if (!row || typeof row !== 'object' || Array.isArray(row)
-      || (Object.hasOwn(row, 'kind') && row.kind !== 'finding')) continue;
+    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
     if (typeof row.utc !== 'string'
       || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})$/.test(row.utc)) continue;
     const utc = Date.parse(row.utc), day = Date.parse(`${row.utc.slice(0, 10)}T00:00:00Z`);
     if (!Number.isFinite(utc) || !Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== row.utc.slice(0, 10)
-      || row.utc.slice(11, 13) > '23' || utc < cutoff || utc > now || typeof row.category !== 'string') continue;
+      || row.utc.slice(11, 13) > '23' || utc < cutoff || utc > now) continue;
+    if (row.kind === 'meta' || row.title === 'Review findings block missing') {
+      missingBlocks++;
+      continue;
+    }
+    if ((Object.hasOwn(row, 'kind') && row.kind !== 'finding') || typeof row.category !== 'string') continue;
     counts.set(row.category, (counts.get(row.category) || 0) + 1);
   }
+  if (missingBlocks) info.push(`REVIEW-CONTRACT: ${missingBlocks} reviews ended without a findings block in 14 days`);
   const certified = new Set((Array.isArray(o.lessons) ? o.lessons : []).filter(x => x?.status === 'certified').map(x => x.category));
   for (const category of Array.isArray(o.defectCategories) ? o.defectCategories : []) {
     const n = counts.get(category?.id) || 0;

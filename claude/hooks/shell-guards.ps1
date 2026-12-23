@@ -1,4 +1,4 @@
-# Intent: run the existing shell guards in order without three PowerShell startups.
+# Intent: run the existing shell guards in order with one PowerShell startup.
 # Status: equivalence-tested. Next: supervisor installs. Blockers: none. Confidence: high.
 # The guard scripts remain the source of truth, including fail-closed push approval.
 try {
@@ -9,11 +9,11 @@ try {
     # accepts backticks. JSON escaping adds punctuation too, so keep this broad.
     # OpenRouter and heredoc guards match raw command text, not parsed tokens;
     # split quotes cannot create a match there. Their literal triggers suffice.
-    if ($raw -notmatch '(?i)p[^a-z0-9\s]*u[^a-z0-9\s]*s[^a-z0-9\s]*h|openrouter|label-judges|run-panel|<<|\\u[0-9a-f]{4}|`|[^\x00-\x7F]') { exit 0 }
+    if ($raw -notmatch '(?i)p[^a-z0-9\s]*u[^a-z0-9\s]*s[^a-z0-9\s]*h|openrouter|label-judges|run-panel|docker|<<|\\u[0-9a-f]{4}|`|[^\x00-\x7F]') { exit 0 }
 
     $stdin = [Console]::In
     $stdout = [Console]::Out
-    foreach ($guard in @('git-push-guard.ps1', 'openrouter-model-guard.ps1', 'bash-heredoc-guard.ps1')) {
+    foreach ($guard in @('git-push-guard.ps1', 'openrouter-model-guard.ps1', 'bash-heredoc-guard.ps1', 'docker-lifetime-guard.ps1')) {
         $reader = [IO.StringReader]::new($raw)
         $writer = [IO.StringWriter]::new()
         try {

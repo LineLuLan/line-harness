@@ -1,7 +1,7 @@
 | Codex quota | Route |
 | --- | --- |
 | Pace <= 1.0 and used < 70% | Normal routing table. |
-| Pace > 1.0 to 1.3, used 70-84% | Standard-B with <= 3 files and a runnable VALIDATE goes to `gpt-6.2-sol` high. No Codex exploration (Claude Explore subagent). Layer 2 stays `gpt-6.2-astra`. |
+| Pace > 1.0 to 1.3, used 70-84% | Standard-B with <= 3 files and a runnable VALIDATE goes to `gpt-6.2-sol` high. No Codex exploration (Claude Explore subagent). Layer 2 stays `gpt-6.3-astra`. |
 | Pace > 1.3 or used 85-94% | Codex for Important/Critical. Standard work goes to an Opus subagent with the same packet (if Claude is stressed too, see below). No resumes. |
 | Used >= 95% | First switch to the least-used Codex account under 95% and keep normal routing. All accounts >= 95%: no Codex; Opus subagent workers; layer 2 = Fable subagent; tell Line. |
 

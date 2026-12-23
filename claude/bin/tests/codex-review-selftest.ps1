@@ -396,7 +396,7 @@ if (mode === 'unknown') {
   $result = Invoke-Review 'mock-pass' @('-Dir', $repo, '-SpecFile', $packet, '-OutFile', $mockReport)
   Assert-True ($result.Code -eq 0) 'mock PASS maps to exit 0'
   Assert-True ($result.Text.TrimEnd().EndsWith('VERDICT: PASS (criteria not reported)')) 'public output discloses missing criteria'
-  $record = Get-Content -Raw -LiteralPath (Join-Path $fixtureRoot 'mock-record.json') | ConvertFrom-Json
+  $record = Get-Content -Raw -Encoding UTF8 -LiteralPath $recordFile | ConvertFrom-Json
   Assert-True ($record.Input.Contains("CRITERIA:`n1. Preserve addition.`n2. Preserve two arguments.`n`nFULL PACKET")) 'SUCCESS CRITERIA remains the binding block'
   Assert-True ($record.Input.Contains('P0 (blocks ship: wrong result, data loss, security)') -and $record.Input.Contains('P1 (must fix before merge)') -and $record.Input.Contains('P2 (should fix)') -and $record.Input.Contains('P3 (nit)') -and $record.Input.Contains('FAIL when at least one P0 or P1 finding exists') -and $record.Input -notmatch 'critical\|warning\|optional') 'prompt uses P0-P3 and P0/P1 failure threshold'
   . (Join-Path $root 'review-findings-lib.ps1')
@@ -420,6 +420,27 @@ if (mode === 'unknown') {
   $trail = Join-Path $env:USERPROFILE '.claude\state\dispatch-trail.log'
   Assert-True ((Get-Content -LiteralPath $trail | Select-Object -Last 1) -match '^\d+\|review\|gpt-6\.3-astra\|high\|') 'dispatch trail uses review/model/effort fields'
   Assert-True (-not (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\state\dispatch-trail.lock'))) 'dispatch lock is released'
+
+  # Captured before the safety check. Only the category list comes from the current ontology.
+  $criteriaPrefix = 'You are an independent reviewer in a fresh session. You see only this diff and the criteria below. Report ONLY gaps that affect correctness or the stated criteria; style is optional and must be labeled P3. For each finding give severity P0 (blocks ship: wrong result, data loss, security), P1 (must fix before merge), P2 (should fix), or P3 (nit), file:line, and a one-line reason. Before the VERDICT line, write a block that starts with the line `CRITERIA:` followed by one line per SUCCESS CRITERIA item, using its top-level number as the id (sub-items are not separate ids): `C1: PASS|FAIL|UNKNOWN - <one line reason>`. Use UNKNOWN when the diff does not let you decide. End with exactly one line: `VERDICT: PASS` or `VERDICT: FAIL`. FAIL when at least one P0 or P1 finding exists.'
+  $findingsSuffix = ' After the VERDICT line, append one fenced block ```findings containing a JSON array of {severity, category, title, location, criterion}; use [] when there are no findings. Categories: ' + ((Get-ReviewDefectCategories) -join ', ') + ".`nReview ONLY"
+  $originalPrefix = $criteriaPrefix + $findingsSuffix
+  Assert-True ($record.Input.StartsWith($originalPrefix, [StringComparison]::Ordinal)) 'absent safety fact preserves template'
+  $factPacket = Join-Path $fixtureRoot 'safety packet.md'
+  $activeFact = 'The caller''s $1 and $& survive ' + [char]0xE9 + "`nand a second line"
+  $instruction = ' The packet''s SAFETY FACT is: ' + $activeFact + '. First check that the diff contains a test or script that runs the real code and would fail if this fact were false; if there is none, report a P1 finding with category unverified-claim.'
+  foreach ($case in @(
+    @{ Name='safety-exempt'; Fact='N/A - 1234567890'; Prefix=$originalPrefix }
+    @{ Name='safety-active'; Fact=$activeFact; Prefix=($criteriaPrefix + $instruction + $findingsSuffix) }
+  )) {
+    [IO.File]::WriteAllText($factPacket, "$packetText`nSAFETY FACT: superseded`n**Safety Fact**:`n  $($case.Fact)  ", $utf8)
+    $result = Invoke-Review $case.Name @('-Dir', $repo, '-SpecFile', $factPacket)
+    $capture = Get-Content -Raw -Encoding UTF8 -LiteralPath $recordFile | ConvertFrom-Json
+    Assert-True ($result.Code -eq 0 -and $capture.Input.StartsWith($case.Prefix, [StringComparison]::Ordinal)) "$($case.Name) exact template prefix"
+    if ($case.Name -eq 'safety-active') {
+      Assert-True ([regex]::Matches($capture.Input, [regex]::Escape($instruction)).Count -eq 1) 'safety instruction occurs exactly once'
+    }
+  }
 
   # Intent: prove packet scope reaches layer 2 and relative paths preserve log identity. Status: regression. Next: install. Blockers: none. Confidence: captured stdin and JSONL.
   $outside = Join-Path $repo 'outside.js'
@@ -455,7 +476,8 @@ if (mode === 'unknown') {
   Assert-True ($result.Code -eq 0 -and $result.Text.TrimEnd().EndsWith('VERDICT: PASS (with UNKNOWN criteria: C2)')) 'Prompt-only review retains prior unknown-criteria behavior'
   $env:REVIEW_SELFTEST_MODE = 'supported'
   $result = Invoke-Review 'mock-supported' @('-Dir', $repo, '-SkipGates', '-Prompt', (New-SelftestPacket 'Custom reviewer criteria.'))
-  $record = Get-Content -Raw -LiteralPath (Join-Path $fixtureRoot 'mock-record.json') | ConvertFrom-Json
+  $record = Get-Content -Raw -Encoding UTF8 -LiteralPath $recordFile | ConvertFrom-Json
+  Assert-True ($record.Input.StartsWith($originalPrefix, [StringComparison]::Ordinal)) 'prompt-only review preserves template'
   Assert-True ($result.Code -eq 0 -and $record.Arguments -contains '--ignore-user-config') 'supported ignore-user-config is kept'
   Assert-True ($record.Arguments -notcontains 'notify=[]' -and $record.Arguments -notcontains 'mcp_servers.codex.enabled=false') 'ignore-user-config path needs no desktop overrides'
   Assert-True ($record.Input -match 'Custom reviewer criteria') 'trailing instructions reach stdin'

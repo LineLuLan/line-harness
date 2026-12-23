@@ -4,7 +4,7 @@ Packets stay under 8 KB; split bigger work.
 VALIDATE has at least one runnable command.
 Run `bin/packet-pitfalls.ps1 -Tier <tier> -Type <type> -Dir <repo root>` and paste its block into the packet; add `TYPE:` to the header.
 
-Run this list before you dispatch an Important or Critical packet. Fix each gap in the packet, then add the line `CHECKLIST: ok`. The `codex-do.ps1` lint enforces `DOCS CHECKED` and, for Important/Critical packets, `CHECKLIST: ok`. Lint errors exit with code 74.
+Run this list before you dispatch an Important or Critical packet. Fix each gap in the packet, then add the line `CHECKLIST: ok`. The `codex-do.ps1` lint enforces `DOCS CHECKED` and, for Important/Critical packets, `CHECKLIST: ok`, `ORACLE` and `SAFETY FACT`. Lint errors exit with code 74.
 
 Source: `~/.claude/state/review-ledger.log` (355 entries, 2026-09-07 to 2026-11-12) and `reviews.jsonl` (6 rows; the findings arrays are empty, so only the gate results count). Counts are keyword matches on the ledger notes: read them as a rank, not as exact numbers. Mined 2026-11-12. Re-mine after about 50 new ledger lines.
 
@@ -25,3 +25,5 @@ Source: `~/.claude/state/review-ledger.log` (355 entries, 2026-09-07 to 2026-11-
 15. [ps51-traps] check: PowerShell scripts target 5.1 traps: array unroll in ConvertFrom-Json and @(...), quoting of paths with spaces, $PSScriptRoot in param defaults (seen 7 times, e.g. @(Invoke-RestMethod) nested the JSON array so readiness never passed).
 16. [ps51-traps] check: PowerShell syntax checks in VALIDATE call `powershell -NoProfile -File ~/.claude/bin/ps-parse-check.ps1 <file...>` (exit 0 = clean), never an inline `ParseFile(...,[ref]$null,[ref]$e)` one-liner (seen 2 times, E1 and E2: the outer shell expanded `$e` to empty, so the check could never fail).
 17. [red-first] check: "seen failing before the change" applies only to test cases whose expected behaviour changes; cases that guard unchanged behaviour must pass before and after the change, and the packet says which cases are which (seen 1 time, judge council review of K16-J, 2026-12-03).
+18. [oracle] check: `ORACLE` names the check and the result that proves the task is done. Every Important or Critical packet needs an oracle. A missing oracle triggers a warning for Standard-B (Lauren Tan's pstack `sharpen`, step 4, adopted 2026-12-23).
+19. [safety-fact] check: `SAFETY FACT` states one thing that must remain true. Name a test or script that runs the real code and fails if the fact is false. If no safety fact applies, use `n/a - ` followed by a reason of at least 10 characters after trimming (Lauren Tan's pstack `blast-radius`, adopted 2026-12-23).

@@ -91,7 +91,7 @@ try {
     Assert-True ($quiet -match 'Nothing to do' -and $quiet -notmatch 'diskpart' -and -not (Test-Path -LiteralPath $compact)) 'under the threshold: no steps, no script'
     Assert-True ($quiet -notmatch 'Would delete' -and $quiet -notmatch 'Total:') '-Vhdx skips the normal cleanup'
     $loud = (& $cleaner -Vhdx -VhdxGB 0 -Apply 6>&1 | Out-String)
-    Assert-True ($loud -match '1\) docker image prune -a -f ; docker builder prune -a -f' -and
+    Assert-True ($loud.Contains('1) ~/.claude/bin/docker-gc.ps1 -Report, then -Apply') -and $loud -notmatch 'prune -a' -and
       $loud.Contains('2) docker run --rm --privileged --pid=host alpine nsenter -t 1 -m -- fstrim -av') -and
       $loud -match '3\) ' -and $loud -notmatch 'wsl -d docker-desktop' -and
       $loud.Contains('4) docker desktop stop ; wsl --shutdown') -and

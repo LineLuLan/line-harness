@@ -126,7 +126,8 @@ const paceLabel = pace => pace == null ? ''
 // bar of what's LEFT: full = plenty remaining
 function bar(left, width = 10) {
   const filled = Math.max(0, Math.min(width, Math.round((left / 100) * width)));
-  return `${gauge(left)}${'▓'.repeat(filled)}${'░'.repeat(width - filled)} ${left}%${RESET}`;
+  // Thin line glyphs, not shade blocks: Warp stretches blocks to the full line height, so bars on stacked rows touched (Line, 2026-12-23).
+  return `${gauge(left)}${'━'.repeat(filled)}${RESET}${c(239)}${'─'.repeat(width - filled)}${RESET}${gauge(left)} ${left}%${RESET}`;
 }
 
 const fmtReset = epochSec => {

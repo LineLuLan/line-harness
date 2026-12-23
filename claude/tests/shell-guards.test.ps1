@@ -32,6 +32,11 @@ $cases = @(
     @{ Name = 'push before other denials'; Command = 'git push; node run-panel.ps1'; Deny = $true },
     @{ Name = 'approved push then denied panel'; Command = 'git push; node run-panel.ps1'; Flag = $true; Deny = $true },
     @{ Name = 'panel before heredoc'; Command = 'run-panel.ps1 <<EOF'; Tool = 'Bash'; Deny = $true },
+    @{ Name = 'Docker denied'; Command = 'DOCKER.EXE run x'; Deny = $true },
+    @{ Name = 'Docker Bash denied'; Command = 'docker volume create data'; Tool = 'Bash'; Deny = $true },
+    @{ Name = 'Docker labeled'; Command = 'docker run --label line.lifetime=once x' },
+    @{ Name = 'Docker reminder'; Command = 'docker compose up'; Context = 'line.lifetime' },
+    @{ Name = 'heredoc before Docker'; Command = 'docker build .; cat <<EOF'; Tool = 'Bash'; Deny = $true },
     @{ Name = 'dispatcher mention'; Command = 'Write-Host codex-do.ps1' },
     @{ Name = 'malformed plain'; Raw = '{invalid' },
     @{ Name = 'malformed trigger'; Raw = '{invalid push openrouter <<' },
@@ -67,6 +72,7 @@ try {
             if ($variant -eq 'old') {
                 $scripts = @('git-push-guard.ps1', 'openrouter-model-guard.ps1')
                 if ($tool -eq 'Bash' -or $case.Raw) { $scripts += 'bash-heredoc-guard.ps1' }
+                $scripts += 'docker-lifetime-guard.ps1'
             }
             foreach ($script in $scripts) {
                 $result = Invoke-TestHook (Join-Path $hooks $script) $payload $profile
@@ -82,6 +88,10 @@ try {
             (Get-HookDecision $results[0]) -ceq (Get-HookDecision $results[1])) "$($case.Name): identical exit, decision, reason"
         Assert-True (((Get-HookDecision $results[1]) -like 'deny|*') -eq [bool]$case.Deny) "$($case.Name): expected decision"
         Assert-True ($results[1].ExitCode -eq 0) "$($case.Name): hook exits zero"
+        if ($case.Context) {
+            $context = ($results[1].Output | ConvertFrom-Json).hookSpecificOutput.additionalContext
+            Assert-True ($context.Contains($case.Context) -and $results[0].Output -ceq $results[1].Output) "$($case.Name): identical reminder"
+        }
     }
     # One-use approval, including a failure to claim a locked flag, stays fail-closed.
     $profile = Join-Path $temp 'one-use'

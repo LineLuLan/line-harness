@@ -200,7 +200,7 @@ function Invoke-VhdxReport {
   # diskpart reads the script in the ANSI code page.
   [IO.File]::WriteAllText($scriptPath, (($lines -join "`r`n") + "`r`n"), [Text.Encoding]::Default)
   Write-Output ('{0} .vhdx file(s) over {1} GB. Run these steps by hand (this script runs none of them):' -f $big.Count, $VhdxGB)
-  Write-Output '1) docker image prune -a -f ; docker builder prune -a -f'
+  Write-Output '1) ~/.claude/bin/docker-gc.ps1 -Report, then -Apply (DEAD only; -Remove for items Line approves)'
   Write-Output '2) docker run --rm --privileged --pid=host alpine nsenter -t 1 -m -- fstrim -av'
   $distros = @(Get-WslDistroName)
   if ($distros.Count) { foreach ($distro in $distros) { Write-Output ('3) wsl -d {0} -u root -- fstrim -av' -f $distro) } }

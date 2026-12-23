@@ -8,7 +8,7 @@ function Test-Packet {
   param([AllowEmptyString()][string]$Text, [switch]$AllowLarge, [string]$Ontology = $noLessons)
   & $script:realTestPacket -Text $Text -AllowLarge:$AllowLarge -Ontology $Ontology
 }
-$packet = @'
+$legacy = @'
 TIER: Important
 TYPE: config
 PACKET CHECK: ok
@@ -24,6 +24,36 @@ VALIDATE:
 - powershell -File tests/a.ps1
 STOP RULES: stop
 '@
+# Before the new headings, this fixture had empty error and warning lists in all five cases.
+foreach ($tier in @('Skip','Standard-A','Standard-B','Exploration','')) {
+  $text = if ($tier) { $legacy.Replace('Important', $tier) } else { $legacy.Replace('TIER: Important', '') }
+  $result = Test-Packet $text
+  $expectedWarnings = if ($tier -eq 'Standard-B') { 1 } else { 0 }
+  Assert-True ($result.ok -and $result.errors.Count -eq 0 -and $result.warnings.Count -eq $expectedWarnings -and
+    ($expectedWarnings -eq 0 -or $result.warnings[0] -ceq 'Missing ORACLE: heading.')) "legacy lists for tier '$tier'"
+}
+$oracle = "ORACLE: tests pass"
+$fact = "SAFETY FACT: existing files are unchanged"
+$packet = "$legacy`n$oracle`n$fact"
+foreach ($tier in @('Important','Critical')) {
+  $base = $legacy.Replace('Important', $tier)
+  foreach ($case in @(
+    @{ Text=$fact; Error='Missing ORACLE: heading.' }
+    @{ Text=$oracle; Error='Missing SAFETY FACT: heading.' }
+    @{ Text="$fact`nORACLE: `t`n  "; Error='Missing ORACLE: heading.' }
+    @{ Text="$oracle`nSAFETY FACT: `t`n  "; Error='Missing SAFETY FACT: heading.' }
+    @{ Text="$fact`nORACLE: n/a - 1234567890"; Error='Missing ORACLE: heading.' }
+    @{ Text="$oracle`nSAFETY FACT: n/a"; Error='SAFETY FACT n/a needs a reason.' }
+    @{ Text="$oracle`nSAFETY FACT: N/A -   123456789  "; Error='SAFETY FACT n/a needs a reason.' }
+    @{ Text="$oracle`nSAFETY FACT: n/a-1234567890"; Error='SAFETY FACT n/a needs a reason.' }
+  )) {
+    $result = Test-Packet "$base`n$($case.Text)"
+    Assert-True (-not $result.ok -and $result.errors.Count -eq 1 -and $result.errors[0] -ceq $case.Error -and
+      $result.warnings.Count -eq 0) "$tier $($case.Error) [$($case.Text.Trim())]"
+  }
+  $result = Test-Packet "$base`nORACLE:`n  tests pass`nSAFETY FACT:`n  N/a - 1234567890  "
+  Assert-True ($result.ok -and $result.errors.Count -eq 0 -and $result.warnings.Count -eq 0) "$tier accepts ten trimmed characters"
+}
 $result = Test-Packet $packet
 Assert-True ($result.ok -and $result.errors.Count -eq 0 -and $result.warnings.Count -eq 0) 'valid packet and array-shaped results'
 foreach ($heading in @('GOAL','SUCCESS CRITERIA','FILES','CONSTRAINTS','DONE WHEN','VALIDATE','STOP RULES','DOCS CHECKED','PACKET CHECK','CHECKLIST')) {

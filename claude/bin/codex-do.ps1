@@ -1525,6 +1525,7 @@ if (-not $Attached) {
       startedUtc = $runStarted.ToUniversalTime().ToString('o'); wrapperPid = 0
       wrapperCreationDate = $null
       specFile = $specFullPath; specSha256 = $specSha256
+      claudeSession = [string]$env:CLAUDE_CODE_SESSION_ID          # progress-board mod: lists the runs of its own session
       engineSource = $engineSource                                 # K5e: flag|env|file|auto, or <source>-fallback (U5)
     }
     # Intent: retain original dir/spec hash for locks and ledger linking. Status: additive Grok metadata. Next: host ledger check. Blockers: none. Confidence: isolated worktree address.

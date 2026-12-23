@@ -17,7 +17,7 @@ test('template rendering preserves pace precision and formats other values as in
 
 /* Intent: isolated sensor fixtures using the supplied ontology and pre-edit golden text.
  * Status: complete. Next: none. Blockers: none. Confidence: CLI assertions below. */
-function fixture(t) {
+function fixture(t, { generatedGuide = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ontology-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const claude = path.join(root, 'claude'), codex = path.join(root, 'codex');
@@ -26,8 +26,9 @@ function fixture(t) {
   const json = (file, value) => write(file, JSON.stringify(value));
   json(path.join(claude, 'ontology/harness.ontology.json'), ontology);
   write(path.join(claude, 'statusline-ultrathink.js'), '// fixture');
+  const blocks = generatedGuide ? require(script).generateBlocks(ontology) : null;
   write(path.join(claude, 'CLAUDE.md'), ['quota', 'review-tiers'].map(name =>
-    `<!-- ontology:${name}:begin -->\n${golden(name)}\n<!-- ontology:${name}:end -->`).join('\n\n'));
+    `<!-- ontology:${name}:begin -->\n${blocks ? blocks[name] : golden(name)}\n<!-- ontology:${name}:end -->`).join('\n\n'));
   const hooks = {};
   for (const h of ontology.hooks.claude) (hooks[h.event] ||= []).push({ ...(h.matcher ? { matcher: h.matcher } : {}),
     hooks: [{ type: 'command', command: `node "C:\\fixture space\\${h.script}"` }] });
@@ -302,6 +303,45 @@ test('empty lessons and all statuses, work types, tiers and wildcards pass', t =
     f.save(); assert.equal(f.run().status, 0);
   }
   f.ontology.lessons = []; f.save(); assert.equal(f.run().status, 0);
+});
+
+test('repository certifies docs-sync and real-path for all work types and tiers', t => {
+  const f = fixture(t, { generatedGuide: true }), utc = new Date().toISOString();
+  const rows = [];
+  for (const [id, category] of [['docs-list-and-match', 'docs-sync'], ['real-output-first', 'real-path']]) {
+    const lesson = f.ontology.lessons.find(x => x.id === id);
+    assert.ok(lesson, id);
+    assert.equal(lesson.category, category);
+    assert.equal(lesson.status, 'certified');
+    assert.deepEqual(lesson.appliesTo, { types: ['*'], tiers: ['*'] });
+    assert.ok(lesson.evidence.length >= 2);
+    for (let i = 0; i < 3; i++) rows.push(JSON.stringify({ utc, category, kind: 'finding' }));
+  }
+  f.write(path.join(f.state, 'findings.jsonl'), rows.join('\n'));
+  const r = f.run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /^INFO: (LESSON|REVIEW-CONTRACT):/m);
+});
+
+test('REVIEW-CONTRACT counts recent meta rows once and excludes them from LESSON proposals', t => {
+  const f = fixture(t, { generatedGuide: true }), utc = new Date().toISOString();
+  const title = 'Review findings block missing';
+  const rows = [
+    { title }, { title, kind: 'finding' }, { kind: 'meta' }, { title, kind: 'meta' },
+    { title, kind: 'format-violation' }, { kind: 'format-violation' },
+    { title, utc: new Date(Date.now() - 15 * 86400000).toISOString() },
+    { kind: 'meta', utc: new Date(Date.now() + 86400000).toISOString() },
+    { title: 'Other defect' }, { title: 'Another defect' }
+  ];
+  const file = path.join(f.state, 'findings.jsonl');
+  f.write(file, rows.map(row => JSON.stringify({ utc, category: 'other', ...row })).join('\n'));
+  const r = f.run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /^INFO: LESSON:/m);
+  assert.deepEqual(r.stdout.split(/\r?\n/).filter(x => x.startsWith('INFO: REVIEW-CONTRACT:')),
+    ['INFO: REVIEW-CONTRACT: 5 reviews ended without a findings block in 14 days']);
+  fs.appendFileSync(file, '\n' + JSON.stringify({ utc, category: 'other', title: title + ' here' }));
+  assert.match(f.run().stdout, /^INFO: LESSON: other has 3 findings in 14 days /m);
 });
 
 test('LESSON recurrence counts valid recent findings only; INFO is quiet in hook and JSON stays parseable', t => {
