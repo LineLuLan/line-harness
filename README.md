@@ -9,10 +9,12 @@ This repository is a working backup of a real machine. You can read it to learn 
 | Role | Who | Job |
 | --- | --- | --- |
 | Owner | Line | Decides; approves Critical work; the only one who commits, pushes, or deploys |
-| Supervisor | Claude Code, Opus 5.5 | Plans, writes the task packet, picks the model, verifies (layer 3), installs, reports |
-| Worker | Codex CLI: `gpt-6.2-sol` (small), `gpt-6.2-astra` (large, Important, Critical), `gpt-6.2-sol` then `gpt-6.2-astra` (exploration) | Implements the packet in a sandbox, writes only inside the repo it was given |
+| Supervisor | Claude Code, Opus 5.5 high | Plans the work and writes the packet. Runs layer 3 at every tier. Installs the change and reports the result. |
+| Worker | Codex CLI | Uses `gpt-6.2-sol` high for Standard-A. Uses `gpt-6.3-astra` high for Standard-B, Important, and Critical. Writes only in the assigned repo. |
+| Explorer | Codex CLI | Searches with `gpt-6.2-sol` high. Combines the results with `gpt-6.3-astra` xhigh. |
 | Backup worker | Claude Opus subagent | Takes Standard work when Codex quota is tight |
-| Reviewers | Fable 5.2 subagent, `gpt-6.2-astra` in a fresh session | Read the packet before dispatch; review the diff after; never the author |
+| Packet and diff reviewer | `gpt-6.3-astra` high | Reads Important and Critical packets in read-only mode before dispatch. Reviews the diff in a fresh session at layer 2. |
+| Additional reviewer | Fable 5.2 high subagent | At Important, reviews only after Astra returns FAIL or UNKNOWN. At Critical, reviews the final diff once after Astra returns PASS. |
 
 ### One task, end to end
 
@@ -21,25 +23,47 @@ flowchart TD
     A["Line asks for a change"] --> B["Supervisor classifies the tier<br/>Skip / Standard-A / Standard-B / Important / Critical"]
     B --> C["Check quota pace<br/>Line Hub: Today's routing"]
     C --> D["Pick worker + reviewer<br/>from the routing matrix"]
-    D --> E["Write the task packet<br/>GOAL, SUCCESS CRITERIA, FILES, VALIDATE, STOP RULES"]
+    D --> E["Write the task packet<br/>TIER, TYPE, GOAL, SUCCESS CRITERIA, FILES, VALIDATE, STOP RULES"]
     E --> F{"Important or Critical?"}
-    F -- yes --> G["Fable reads the packet<br/>fix it before dispatch"]
+    F -- yes --> G["gpt-6.3-astra reads the packet in read-only mode<br/>Supervisor fixes gaps before dispatch"]
     F -- no --> H
     G --> H["codex-do.ps1<br/>packet lint (exit 74), repo root as -Dir,<br/>one worker per repo, detached run"]
     H --> I["Worker implements in the sandbox"]
     I --> J{"Needs anything outside scope?"}
     J -- yes --> K["Worker STOPs and reports<br/>supervisor amends the packet, resumes"]
     K --> I
-    J -- no --> L["Layer 1: deterministic gates<br/>tests, lint, secrets -> GATES-PASS"]
-    L --> M["Layer 2: fresh-session model review<br/>per-criterion verdict, P0-P3,<br/>missing criteria -> INCOMPLETE"]
-    M --> N{"PASS?"}
-    N -- "FAIL (max 2 rounds Important)" --> I
-    N -- yes --> O["Layer 3: supervisor re-runs VALIDATE<br/>and runs the change for real"]
-    O --> P["Install into ~/.claude or ~/.codex<br/>with a backup"]
+    J -- no --> T{"Skip?"}
+    T -- yes --> O
+    T -- no --> L{"Layer 1 gates pass?<br/>Tests, lint and secrets"}
+    L -- no --> X
+    L -- yes --> U{"Layer 2?<br/>Required for Important and Critical<br/>Optional for Standard over about 150 lines"}
+    U -- no --> O
+    U -- yes --> M["Layer 2 in a fresh gpt-6.3-astra session<br/>Check each criterion and rate findings P0 to P3<br/>Missing criteria give INCOMPLETE"]
+    M --> N{"Astra verdict and tier?"}
+    N -- "Important FAIL or UNKNOWN" --> V["Fable 5.2 reviews the diff"]
+    N -- "Critical PASS" --> W["Fable 5.2 reviews the final diff once"]
+    N -- "Other PASS" --> O
+    N -- "Other FAIL or UNKNOWN" --> X{"Failure limit reached?"}
+    V --> Y{"Review passed?"}
+    W --> Y
+    Y -- no --> X
+    X -- yes --> Z["Stop and report to Line"]
+    X -- no --> I
+    Y -- yes --> O["Layer 3 by the supervisor, Opus 5.5 high<br/>Check each criterion against the diff<br/>Run VALIDATE again and run the change"]
+    O -- "Checks pass" --> AA{"Critical?"}
+    O -- FAIL --> X
+    AA -- yes --> S["Line approves in writing"]
+    AA -- no --> P
+    S --> P["Install into ~/.claude or ~/.codex<br/>with a backup"]
     P --> Q["ledger-add.ps1 -SpecFile<br/>links the ledger line to its runs"]
     Q --> R["Line Hub measures models, gates, quota"]
-    O -. "Critical only" .-> S["Line approves in writing"]
 ```
+
+Before dispatch at Important and Critical, run `codex-do.ps1 -Sandbox read-only -Model gpt-6.3-astra`. At Critical, Astra reviews the design, the code, and every revision.
+
+Skip uses layer 3 alone. Standard-A and Standard-B use `codex-review.ps1 -SkipModel` for layer 1. Layer 2 is optional for diffs over about 150 lines. The supervisor runs layer 3 at every tier.
+
+Stop and report to Line after two FAILs at Important or Critical. At Standard, stop after three FAILs. A round with only P2 or P3 findings does not count.
 
 ### Routing by quota
 
@@ -50,12 +74,12 @@ flowchart TD
     Q["Read Codex and Claude quota"] --> X{"Active Codex account used >= 95%?"}
     X -- yes --> A{"Any Codex account under 95%?"}
     A -- yes --> SWITCH["Switch to the least-used account"] --> Q
-    A -- no --> OUT["Tell Line. Use Opus workers and Fable for layer 2.<br/>If Claude is stressed, ask Line before dispatch."]
+    A -- no --> OUT["Tell Line. Use Opus workers and a Fable subagent for layer 2.<br/>If Claude is stressed, ask Line before dispatch."]
     X -- no --> Y{"Claude stressed?<br/>7-day pace > 1.2 or used >= 70%"}
-    Y -- yes --> BOTH["Standard-A and Standard-B: gpt-6.2-sol high, never deferred<br/>Layer 2: gpt-6.2-astra; no Opus workers"]
+    Y -- yes --> BOTH["Use gpt-6.2-sol high for both Standard tiers without delay.<br/>Use gpt-6.3-astra for layer 2. Do not use Opus workers."]
     Y -- no --> Z{"Codex level"}
     Z -- "C0: pace <= 1.0, used < 70%" --> N0["Normal table:<br/>Standard-A sol, Standard-B / Important / Critical astra,<br/>exploration sol then astra"]
-    Z -- "C1: pace > 1.0 or used 70-84%" --> N1["Small Standard-B to sol,<br/>exploration by Claude, layer 2 Fable"]
+    Z -- "C1: pace > 1.0 and at most 1.3 or used 70-84%" --> N1["Use gpt-6.2-sol high for Standard-B with at most 3 files and a runnable VALIDATE.<br/>Use the Claude Explore subagent for all exploration.<br/>Layer 2 stays on gpt-6.3-astra."]
     Z -- "C2: pace > 1.3 or used 85-94%" --> N2["Codex for Important/Critical only,<br/>Standard to an Opus subagent, no resumes"]
 ```
 
@@ -105,11 +129,28 @@ flowchart LR
 
 The full operating policy is in `codex/AGENTS.md` (shared rules) and `claude/CLAUDE.md` (Claude-side detail).
 
+## What changed since 2026-12-04
+
+- **Packet pitfalls.** Before each packet, run `bin/packet-pitfalls.ps1 -Tier <tier> -Type <type> -Dir <repo>`. Paste its `KNOWN PITFALLS:` block into the packet. Put `TYPE:` in the header.
+- **Work-repo ontology.** At SessionStart, `bin/repo-ontology.js` takes snapshots from `origin/staging` in the background. `ontology/repos.config.json` lists one TwoHearts backend repo. Run `bin/repo-facts.js --repo <name> --paths <FILES>` for module rules, tables, and guards to put in `CONTEXT`. `sync.ps1` and `.gitignore` keep snapshots private. The two-week trial began on 2026-12-23. It measures how many required files the packet lists in `FILES`.
+- **Independent checks.** In Important and Critical packets, `ORACLE:` names an independent check. `SAFETY FACT:` states why the change is safe. `bin/packet-lint.ps1` rejects a missing field with exit 74. `codex-review.ps1` asks the reviewer to check the safety proof first.
+- **Attack the Premise.** After the first P0 or P1 FAIL from `codex-review.ps1`, state the assumption behind the fix in one sentence. Test it with a script or a reproduction before the next fix packet. Two FAILs with the same untested assumption count as one design error.
+- **Backend checks.** Use `th-backend-verify` for layer 3 on trusted backend packets. The Windows host runs TypeScript and ESLint. An offline Docker runner runs Vitest. These checks cover accidental mistakes only.
+- **Progress board.** `CLAUDE_CODE_PLUGIN_DIRS` loads `claude/mods/progress-board`. Its live plan and checklist survive reloads and compaction. The `progress` tool supports `set_plan`, `set_task`, `update`, `wait_add`, `wait_done`, and `clear`. At UserPromptSubmit, `[PROGRESS]` asks for `set_task` for three or more steps. If the model skips the board, v6 shows an AUTO card and reminds it once on the third tool call. The board never repeats Line's prompt.
+- **Compaction.** With `claude/mods/auto-compact`, put `[auto-compact]` alone on the last line of a reply to compact between turns. Each model has a 400k-token window for auto-compact.
+- **Overnight sessions.** Set an ISO end time in `state/overnight.on`. `hooks/overnight-guard.ps1` blocks `AskUserQuestion`. Take the recommended option. Stop requires a live `bin/wait-runs.ps1` watcher for this session. A normal prompt from Line clears the flag. The watchdog also runs outside overnight mode. Every 10 minutes, `bin/overnight-watchdog.ps1` checks the records from `hooks/session-registry.ps1`. It uses `--resume` for sessions that died without SessionEnd. Use `state/watchdog.off` to disable it.
+- **Plane MCP.** TwoHearts tracks projects in self-hosted Plane. `hooks/plane-write-guard.ps1` allows reads. It allows only the comments and state-only changes listed in `plane-auto-writes.json` without approval. All other writes need Line's approval.
+- **Push approval.** Line types `/push-ok [order]`. `hooks/push-ok-flag.ps1` creates `state/allow-push-once`. `hooks/git-push-guard.ps1` consumes it on the first `git push`. If auto mode then denies the call, the PermissionDenied hook `hooks/push-claim-restore.ps1` restores that approval only for the same `tool_use_id`. The claim lasts at most 15 minutes. The hook never blocks or asks.
+- **Docker cleanup.** Label each new container and volume with `line.lifetime=keep|once|until=YYYY-MM-DD`. `hooks/docker-lifetime-guard.ps1` blocks unlabeled creation except for `docker run --rm`. `hooks/docker-gc-due.ps1` reminds Line at SessionStart. Use `bin/docker-gc.ps1` with `-Report` or `-Keep`.
+- **Bào Codex mode.** When a prompt starts with `Bào Codex`, `hooks/bao-codex-mode.ps1` enables the mode for 24 hours. Use `tắt bào codex` to turn it off. While active, Codex Astra handles work over about five lines and all layer 2 reviews. When Line asks Claude to decide, `decide-council` uses three or five judges. Use `research-flow` for research.
+
 ## Workers, engines and accounts
 
 ### Worker dispatch
 
-`codex-do.ps1` defaults to `-Engine auto`, which runs Codex. At 95% weekly use, switch to the least-used Codex account under 95% and continue normal routing. If every account has reached 95%, tell Line. Use Opus workers and Fable for layer 2. If Claude is also stressed, ask Line before dispatch.
+`codex-do.ps1` defaults to `-Engine auto`. This runs Codex. At 95% weekly use, switch to the least-used Codex account under 95%. Continue normal routing. If every account has reached 95%, tell Line. Use Opus workers and a Fable subagent for layer 2. If Claude is also stressed, ask Line before dispatch.
+
+If a high attempt fails, try `gpt-6.3-astra` xhigh once. If that fails, revise the plan.
 
 Grok is hidden (Line, 2026-12-03). To turn it back on, put the word `enabled` in `~/.claude/state/grok.enabled`.
 
@@ -120,6 +161,8 @@ codex-do.ps1 -Status                         # list runs;  -Attach last  /  -Can
 ```
 
 ### Codex accounts (`codex-acc.ps1`, in this repository)
+
+`codex-acc.ps1` manages four accounts on this machine. Their names are `main`, `codex2`, `codex3`, and `codex4`.
 
 Each account has its own Codex home under `~/.codex-accounts/<name>`, so switching never copies or rewrites tokens. `codex-do.ps1 -Account <name>` runs one packet on another account without changing the default.
 
@@ -152,9 +195,10 @@ On Windows it keeps tokens base64-encoded in `~/.claude-swap-backup/`; treat tha
 | --- | --- | --- |
 | `claude/CLAUDE.md`, `claude/settings.json` | `~/.claude/` | Claude Code rules and settings (hooks, model, status line) |
 | `claude/bin/` | `~/.claude/bin/` | Worker dispatch (`codex-do.ps1`), review gate (`codex-review.ps1`), ledger (`ledger-add.ps1`), packet lint, ontology sensor (`ontology-check.js`), Codex account switcher, sandbox preflight, run notifications, weekly MCP updater, self-tests |
-| `claude/hooks/` | `~/.claude/hooks/` | PreToolUse, UserPromptSubmit, PostToolUse, Stop, and SessionStart hooks |
+| `claude/hooks/` | `~/.claude/hooks/` | PreToolUse, PostToolUse, PostToolUseFailure, PermissionDenied, Notification, Stop, UserPromptSubmit, SessionStart, SessionEnd, PreCompact |
+| `claude/mods/` | Claude Code | `auto-compact` and `progress-board` |
 | `claude/docs/` | `~/.claude/docs/` | Harness reference, packet checklist, workflow notes |
-| `claude/ontology/` | `~/.claude/ontology/` | `harness.ontology.json`: the single source of quota, routing, review, action, and hook rules |
+| `claude/ontology/` | `~/.claude/ontology/` | `harness.ontology.json` defines quota, routing, review, action, and hook rules. `claude/ontology/repos.config.json` lists the repos for the work-repo ontology. |
 | `claude/statusline-ultrathink.js` | `~/.claude/` | UltraThink status line: model, context, quotas, worker runs |
 | `claude/commands/`, `claude/skills/` | `~/.claude/` | Slash commands and the installed skill bank |
 | `claude/memory/` | `~/.claude/projects/<project>/memory/` | Persistent memory notes (reference only, machine-specific) |
@@ -164,7 +208,7 @@ On Windows it keeps tokens base64-encoded in `~/.claude-swap-backup/`; treat tha
 | `codex/rules/`, `codex/skills/`, `codex/skills-archive/` | `~/.codex/` | Codex rules, active and archived skills |
 | `hub/` | runs in place | Line Hub: local dashboard (collector, server, web UI, tests). Start with `npm run hub` in `hub/` |
 | `terminal/windows-terminal-settings.json` | Windows Terminal `LocalState/settings.json` | Windows Terminal profiles and theme |
-| `scheduled-tasks/*.xml` | Task Scheduler | Weekly MCP update and Docker RAM tracker (headless through `conhost.exe --headless`) |
+| `scheduled-tasks/*.xml` | Task Scheduler | The repo has only two XML files. They define `DockerRamTrack` and `MCP-Weekly-Update`. Both run through `conhost.exe --headless`.<br/>**On this machine but not exported**<br/>`claude-overnight-watchdog`, `claude-docker-gc-sample`, `claude-docker-gc-report`, `claude-docker-gc-apply`, `LineHub-SystemSample`, `claude-review-L7`, `claude-review-S8a`, and `claude-review-S8b`. |
 
 ## Restore on a new machine
 
@@ -177,7 +221,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\restore.ps1          # dry
 powershell -NoProfile -ExecutionPolicy Bypass -File .\restore.ps1 -Apply   # copies files, backs up existing ones first
 ```
 
-`restore.ps1` also merges the four Claude MCP servers (context7, github, neon, langfuse; codegraph was removed on 2026-11-15) into `~/.claude.json` through `claude/merge-mcp.js`. It adds only servers that are missing, keeps everything else in the file, and saves a backup first. Codex MCP servers come with `codex/config.toml`.
+Claude uses five MCP servers on this machine. `restore.ps1` merges only the four in `claude/mcp-servers.json` (context7, github, neon, langfuse). It uses `claude/merge-mcp.js` to back up `~/.claude.json` and add only missing servers. Set up the fifth server (plane) by hand. Read its token from an environment variable. Never write the Plane token to `settings.json` or `~/.claude.json`. Codex MCP servers come with `codex/config.toml`.
 
 Do these steps by hand:
 

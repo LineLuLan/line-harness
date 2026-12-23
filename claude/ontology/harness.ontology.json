@@ -1002,7 +1002,8 @@
       "id": "push",
       "permission": "LINE_ONLY",
       "enforcedBy": [
-        "git-push-guard.ps1"
+        "git-push-guard.ps1",
+        "push-claim-restore.ps1"
       ],
       "source": "AGENTS.md section 15"
     },
@@ -1222,6 +1223,13 @@
         "script": "plane-write-guard.ps1",
         "enforces": [
           "plane-write-review"
+        ]
+      },
+      {
+        "event": "PermissionDenied",
+        "script": "push-claim-restore.ps1",
+        "enforces": [
+          "push"
         ]
       }
     ],
