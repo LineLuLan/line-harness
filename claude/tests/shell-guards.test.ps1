@@ -3,6 +3,159 @@ $hooks = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\hooks'))
 $combined = Join-Path $hooks 'shell-guards.ps1'
 if (-not (Test-Path -LiteralPath $combined)) { throw 'shell-guards.ps1 is missing' }
 $temp = New-TestFolder
+
+function New-PushPayload([string]$Id, [string]$Tool = 'PowerShell', [switch]$Denied) {
+    $payload = @{
+        session_id = 'session-1'
+        transcript_path = 'D:\sessions\session-1.jsonl'
+        cwd = 'D:\repo'
+        permission_mode = 'auto'
+        hook_event_name = 'PreToolUse'
+        tool_name = $Tool
+        tool_input = @{ command = 'git push origin main'; description = 'Push the approved commit' }
+        tool_use_id = $Id
+    }
+    if ($Denied) {
+        $payload.hook_event_name = 'PermissionDenied'
+        $payload.reason = 'This is not a judgement against PowerShell. Repeat the identical PowerShell call once now'
+    }
+    return $payload | ConvertTo-Json -Compress -Depth 5
+}
+
+function Test-PushClaims {
+    $restore = Join-Path $hooks 'push-claim-restore.ps1'
+    $profile = Join-Path $temp 'push-claims'
+    $state = Join-Path $profile '.claude\state'
+    [void][IO.Directory]::CreateDirectory($state)
+    $flag = Join-Path $state 'allow-push-once'
+    $claims = Join-Path $state 'push-claims'
+    function Get-TestClaimPath([string]$Id) {
+        $stream = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($Id))
+        try { $hex = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash.ToLowerInvariant() }
+        finally { $stream.Dispose() }
+        return Join-Path $claims "$hex.claim"
+    }
+    $claimA = Get-TestClaimPath 'toolu_A'
+    $claimB = Get-TestClaimPath 'toolu_B'
+    $log = Join-Path $state 'permission-denied.log'
+    $pushA = New-PushPayload 'toolu_A'
+    $deniedA = New-PushPayload 'toolu_A' -Denied
+
+    function Assert-PushRow($Name, $Payload, $Decision, [switch]$FlagPresent, [string[]]$Claim = @()) {
+        $isRestore = $Decision -in @('restored', 'ignored')
+        $hook = if ($isRestore) { $restore } else { $combined }
+        $before = if ([IO.File]::Exists($log)) { [IO.File]::ReadAllLines($log).Length } else { 0 }
+        $result = Invoke-TestHook $hook $Payload $profile
+        $ok = $result.ExitCode -eq 0
+        if ($Decision -eq 'deny') { $ok = $ok -and (Get-HookDecision $result) -like 'deny|*' }
+        else { $ok = $ok -and -not $result.Output }
+        Assert-True $ok "$Name - $Decision, exit zero"
+        Assert-True ([IO.File]::Exists($flag) -eq $FlagPresent.IsPresent -and
+            [IO.Directory]::GetFiles($state, 'allow-push-once*').Length -eq [int]$FlagPresent.IsPresent) "$Name - flag state"
+        $files = if ([IO.Directory]::Exists($claims)) { [IO.Directory]::GetFiles($claims, '*.claim') }
+        $expected = foreach ($id in $Claim) { Get-TestClaimPath $id }
+        Assert-True ((($files | Sort-Object) -join ',') -ceq (($expected | Sort-Object) -join ',')) "$Name - exact claims"
+        $lines = @()
+        if ([IO.File]::Exists($log)) { $lines = [IO.File]::ReadAllLines($log) }
+        $logged = $lines.Length -eq ($before + [int]$isRestore)
+        if ($isRestore -and $logged) {
+            $entry = $lines[-1] | ConvertFrom-Json
+            $logged = $entry.restored -is [bool] -and $entry.restored -eq ($Decision -eq 'restored')
+        }
+        Assert-True $logged "$Name - denial log"
+    }
+
+    # Unchanged before and after: absent/invalid IDs spend once, missing/locked flags deny.
+    [IO.File]::WriteAllText($flag, '')
+    Assert-PushRow 'flag, no ID' (New-ShellPayload 'git push') allow
+    [IO.File]::WriteAllText($flag, '')
+    Assert-PushRow 'flag, invalid ID' (New-PushPayload '../x') allow
+    Assert-True (-not [IO.File]::Exists((Join-Path $state 'x.claim'))) 'invalid ID creates no outside claim'
+    Assert-PushRow 'no flag, push A' $pushA deny
+    [IO.File]::WriteAllText($flag, 'original')
+    $lock = [IO.File]::Open($flag, 'Open', 'ReadWrite', 'None')
+    try { Assert-PushRow 'locked flag, push A' $pushA deny -FlagPresent }
+    finally { $lock.Dispose() }
+
+    # Changed: retaining claims, restoring/logging denials and pruning stale claims fail before the fix.
+    [IO.File]::SetLastWriteTimeUtc($flag, [datetime]::UtcNow.AddMinutes(-20))
+    Assert-PushRow 'older approval, push A starts a fresh claim' $pushA allow -Claim toolu_A
+    $age = [datetime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($claimA)
+    Assert-True ([IO.File]::Exists($claimA) -and [Math]::Abs($age.TotalSeconds) -le 60) '20-minute-old flag becomes a fresh claim that survives pruning'
+    Assert-PushRow 'claim A, real-shaped PowerShell denial A' $deniedA restored -FlagPresent
+    if ([IO.File]::Exists($log)) {
+        $entry = [IO.File]::ReadAllLines($log)[0] | ConvertFrom-Json
+        Assert-True ($entry.at -match 'Z$' -and $entry.session_id -ceq 'session-1' -and
+            $entry.tool -ceq 'PowerShell' -and $entry.tool_use_id -ceq 'toolu_A' -and
+            $entry.is_push -is [bool] -and $entry.is_push -and
+            $entry.PSObject.Properties.Name -notcontains 'command' -and
+            $entry.reason -ceq ($deniedA | ConvertFrom-Json).reason) 'denial log records the exact call and UTC time'
+    }
+    Assert-PushRow 'restored flag, repeat B' (New-PushPayload 'toolu_B') allow -Claim toolu_B
+    Assert-PushRow 'claim B alone cannot approve another push' $pushA deny -Claim toolu_B
+    [void][IO.Directory]::CreateDirectory($claims)
+    [IO.File]::WriteAllText($claimB, '')
+    [IO.File]::SetLastWriteTimeUtc($claimB, [datetime]::UtcNow.AddMinutes(-16))
+    Assert-PushRow 'stale claim B, no flag, push A' $pushA deny
+
+    [IO.File]::WriteAllText($claimA, 'original')
+    Assert-PushRow 'claim A, PreToolUse is not a denial' $pushA ignored -Claim toolu_A
+    Assert-PushRow 'claim A, denial X' (New-PushPayload 'toolu_X' -Denied) ignored -Claim toolu_A
+    Assert-PushRow 'claim A, different case' (New-PushPayload 'toolu_a' -Denied) ignored -Claim toolu_A
+    Assert-PushRow 'claim A, Read denial' (New-PushPayload 'toolu_A' Read -Denied) ignored -Claim toolu_A
+    $arrayEvent = $deniedA | ConvertFrom-Json
+    $arrayEvent.hook_event_name = @('PreToolUse', 'PermissionDenied')
+    Assert-PushRow 'claim A, array event name' ($arrayEvent | ConvertTo-Json -Compress -Depth 5) ignored -Claim toolu_A
+    Assert-PushRow 'claim A, malformed JSON' '{invalid' ignored -Claim toolu_A
+    Assert-PushRow 'claim A, empty stdin' '' ignored -Claim toolu_A
+    $long = $deniedA | ConvertFrom-Json
+    $long.reason = ('r' * 300) + 'end'
+    $long.tool_input.command = ('c' * 120) + 'end'
+    $lock = [IO.File]::Open($claimA, 'Open', 'ReadWrite', 'None')
+    try {
+        Assert-PushRow 'locked claim A, long denial' ($long | ConvertTo-Json -Compress) ignored -Claim toolu_A
+    } finally { $lock.Dispose() }
+    if ([IO.File]::Exists($log)) {
+        $entry = [IO.File]::ReadAllLines($log)[-1] | ConvertFrom-Json
+        Assert-True ($entry.reason -ceq ('r' * 300) -and $entry.is_push -is [bool] -and -not $entry.is_push) 'denial log limits the reason and marks a non-push'
+    }
+    $sensitive = New-PushPayload 'toolu_X' -Denied | ConvertFrom-Json
+    $sensitive.tool_input.command = 'echo tok-x1 PuShMarker'
+    Assert-PushRow 'claim A, denial X with dummy token' ($sensitive | ConvertTo-Json -Compress) ignored -Claim toolu_A
+    $line = [IO.File]::ReadAllLines($log)[-1]
+    $entry = $line | ConvertFrom-Json
+    Assert-True ($line -notmatch 'tok-x1|PuShMarker' -and $entry.PSObject.Properties.Name -notcontains 'command' -and
+        $entry.is_push -is [bool] -and $entry.is_push) 'log records a case-insensitive push substring without command text'
+    Assert-PushRow 'claim A, first Bash denial' (New-PushPayload 'toolu_A' Bash -Denied) restored -FlagPresent
+    Assert-PushRow 'no claim, duplicate denial' (New-PushPayload 'toolu_A' Bash -Denied) ignored -FlagPresent
+
+    [IO.File]::WriteAllText($flag, 'new approval')
+    [IO.File]::WriteAllText($claimA, 'original')
+    Assert-PushRow 'new flag and claim A, denial A' $deniedA ignored -FlagPresent -Claim toolu_A
+    Assert-True ([IO.File]::ReadAllText($flag) -ceq 'new approval' -and
+        [IO.File]::ReadAllText($claimA) -ceq 'original') 'competing approvals are both untouched'
+    Assert-PushRow 'new flag and claim A, duplicate push ID' $pushA deny -FlagPresent -Claim toolu_A
+    [IO.File]::Delete($flag)
+    [IO.File]::SetLastWriteTimeUtc($claimA, [datetime]::UtcNow.AddMinutes(-16))
+    Assert-PushRow 'stale claim A, denial A' $deniedA ignored -Claim toolu_A
+    $lock = [IO.File]::Open($claimA, 'Open', 'ReadWrite', 'None')
+    try { Assert-PushRow 'locked stale claim A, no flag' $pushA deny -Claim toolu_A }
+    finally { $lock.Dispose() }
+    [IO.File]::WriteAllText($flag, '')
+    Assert-PushRow 'stale claim A, approved push without ID' (New-ShellPayload 'git push') allow
+    $outside = Join-Path $state 'x.claim'
+    [IO.File]::WriteAllText($outside, 'outside')
+    Assert-PushRow 'outside claim, traversal denial' (New-PushPayload '../x' -Denied) ignored
+    Assert-True ([IO.File]::Exists($outside)) 'invalid ID leaves the outside file untouched'
+
+    # Case-distinct IDs must coexist even on case-insensitive NTFS.
+    [IO.File]::WriteAllText($flag, 'first approval')
+    Assert-PushRow 'flag, push toolu_A' $pushA allow -Claim toolu_A
+    Assert-PushRow 'real claim toolu_A, denial toolu_a' (New-PushPayload 'toolu_a' -Denied) ignored -Claim toolu_A
+    [IO.File]::WriteAllText($flag, 'second approval')
+    Assert-PushRow 'claim toolu_A and new flag, push toolu_a' (New-PushPayload 'toolu_a') allow -Claim toolu_A,toolu_a
+}
+
 $cases = @(
     @{ Name = 'plain PowerShell'; Command = 'Write-Host hello' },
     @{ Name = 'plain Windows payload'; Raw = '{"tool_name":"PowerShell","cwd":"D:\\repo","tool_input":{"command":"Write-Host hello"}}' },
@@ -116,5 +269,6 @@ try {
     [IO.File]::WriteAllText((Join-Path $fastDir 'git-push-guard.ps1'), '[Console]::Out.WriteLine("unexpected guard call")')
     $plain = Invoke-TestHook (Join-Path $fastDir 'shell-guards.ps1') (New-ShellPayload 'ls -la' 'Bash') $temp
     Assert-True ($plain.ExitCode -eq 0 -and -not $plain.Output -and -not $plain.Error) 'plain Bash command takes fast path'
+    Test-PushClaims
 } finally { Remove-TestFolder $temp }
 Complete-Tests

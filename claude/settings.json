@@ -343,6 +343,17 @@
         ]
       }
     ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\Users\\ADMIN\\.claude\\hooks\\push-claim-restore.ps1\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
     "PostToolUseFailure": [
       {
         "hooks": [

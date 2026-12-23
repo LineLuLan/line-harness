@@ -1,4 +1,7 @@
-# PreToolUse hook: deny git push unless Line has created a one-use approval flag.
+# Intent: require Line's one-use approval and keep a claim for the exact push call.
+# Status: timestamp the flag before claiming it by SHA-256 of the case-sensitive ID.
+# Next: supervisor installs both hooks and checks auto mode. Blockers: none.
+# Confidence: high for local flag handling, live classifier check pending.
 
 function Get-BashCommandSkeleton {
     param([string]$Command)
@@ -179,11 +182,25 @@ try {
 
     $isPushCommand = $true
     $flagPath = Join-Path $env:USERPROFILE '.claude\state\allow-push-once'
-    $claimPath = '{0}.claimed-{1}-{2}' -f $flagPath, $PID, ([guid]::NewGuid().ToString('N'))
-    Move-Item -LiteralPath $flagPath -Destination $claimPath -ErrorAction Stop
-    Remove-Item -LiteralPath $claimPath -Force -ErrorAction SilentlyContinue
-    exit 0
-
+    $claims = Join-Path $env:USERPROFILE '.claude\state\push-claims'
+    $id = $hookInput.tool_use_id
+    if ($id -is [string] -and $id -cmatch '\A[A-Za-z0-9_-]{1,128}\z') {
+        [void][IO.Directory]::CreateDirectory($claims)
+        $sha256 = [Security.Cryptography.SHA256]::Create()
+        try { $digest = $sha256.ComputeHash([Text.Encoding]::UTF8.GetBytes($id)) }
+        finally { $sha256.Dispose() }
+        $hex = [BitConverter]::ToString($digest).Replace('-', '').ToLowerInvariant()
+        $claimPath = Join-Path $claims "$hex.claim"
+        if ([IO.Directory]::Exists($claimPath)) { throw 'Claim path is a directory' }
+        # Rename preserves the timestamp. A failed refresh must leave the flag in place.
+        [IO.File]::SetLastWriteTimeUtc($flagPath, [datetime]::UtcNow)
+        Move-Item -LiteralPath $flagPath -Destination $claimPath -ErrorAction Stop
+    }
+    else {
+        $claimPath = '{0}.claimed-{1}-{2}' -f $flagPath, $PID, ([guid]::NewGuid().ToString('N'))
+        Move-Item -LiteralPath $flagPath -Destination $claimPath -ErrorAction Stop
+        Remove-Item -LiteralPath $claimPath -Force -ErrorAction SilentlyContinue
+    }
 }
 catch {
     if ($isPushCommand) {
@@ -191,5 +208,16 @@ catch {
         [Console]::Out.WriteLine($denyJson)
     }
 }
+
+# Prune after either decision. Cleanup must never change the hook output.
+if (-not $isPushCommand) { exit 0 }
+try {
+    $cutoff = [datetime]::UtcNow.AddMinutes(-15)
+    foreach ($path in [IO.Directory]::EnumerateFiles($claims, '*.claim')) {
+        try {
+            if ([IO.File]::GetLastWriteTimeUtc($path) -lt $cutoff) { [IO.File]::Delete($path) }
+        } catch {}
+    }
+} catch {}
 
 exit 0
