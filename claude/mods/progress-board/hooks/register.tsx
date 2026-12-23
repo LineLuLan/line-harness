@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, SessionLoadResult, StateDollar } from 'claude-code'
-import type { Checklist, Folds, Item, Run, Usage, Waiting } from '../types'
+import type { EngineInterface, Register, SessionLoadResult, StateDollar, ToolCallInput } from 'claude-code'
+import type { Activity, Checklist, Folds, Item, Run, Usage, Waiting } from '../types'
 import { newest, parseRun, recentFolders, runRow } from './runs'
 
 // LineLuLan-Portfolio/app/themes.css, html[data-mode="dark"].
@@ -17,6 +17,8 @@ const task = atom({ plugin: 'progress-board', key: 'task' } as const, null, shap
 const emptyUsage: Usage = { tools: {}, skills: {} }
 const usage = atom({ plugin: 'progress-board', key: 'usage' } as const, emptyUsage, shape)
 const running = atom({ plugin: 'progress-board', key: 'running' } as const, [], shape)
+const emptyActivity: Activity = { calls: 0, progressCalls: 0, nudged: false, recent: [], active: false }
+const activity = atom({ plugin: 'progress-board', key: 'activity' } as const, emptyActivity, shape)
 const waiting = atom({ plugin: 'progress-board', key: 'waiting' } as const, [], shape)
 const waitSequence = atom({ plugin: 'progress-board', key: 'waitSequence' } as const, 0, shape)
 const runs = atom({ plugin: 'progress-board', key: 'runs' } as const, [], shape)
@@ -28,6 +30,8 @@ const icons = { pending: '☐', in_progress: '▣', done: '☑', blocked: '☒' 
 const limit = 200
 const maxItems = 30
 const LABEL_DELAY_MS = 1500
+const NUDGE = '[PROGRESS] This turn has made 3+ tool calls and the board has no task for it. ' +
+  'Call mcp__progress-board__progress set_task now with the remaining steps (short English), then update each step as it starts and ends.'
 const short = { type: 'string', maxLength: limit }
 const schema = {
   type: 'object', required: ['action'], additionalProperties: false,
@@ -90,6 +94,31 @@ function footer(base: string | null, ours: string, maxRows: number) {
 
 function singleLine(text: string) {
   return text.replace(/[\r\n\t\u2028\u2029]+/g, ' ')
+}
+
+function showAuto(a: Activity) {
+  return a.calls >= 3 && a.progressCalls === 0
+}
+
+function activityLabel(e: ToolCallInput) {
+  const { tool } = e
+  const describe = (value: unknown, prefix = tool + ' ') =>
+    typeof value === 'string' && value.trim() ? prefix + value : tool
+  let label: string = tool
+  if (tool === 'Bash' || tool === 'PowerShell') label = describe(e.description, '')
+  else if (tool === 'Edit' || tool === 'Write' || tool === 'Read' || tool === 'NotebookEdit') {
+    const args = e as Record<string, unknown>
+    const path = tool === 'NotebookEdit' ? args.notebook_path : args.file_path
+    if (typeof path === 'string') label = describe(path.split(/[\\/]/).at(-1))
+  } else if (tool === 'Grep' || tool === 'Glob') label = describe(e.pattern)
+  else if (tool === 'Agent') label = describe(e.description)
+  else if (tool === 'Skill') label = describe(e.skill)
+  else if (tool === 'WebSearch') label = describe(e.query, 'Search ')
+  else {
+    const match = /^mcp__(.+?)__(.+)$/.exec(tool)
+    if (match) label = match[1]!.replace(/^claude_ai_/, '') + ' ' + match[2]
+  }
+  return [...singleLine(label)].slice(0, 80).join('')
 }
 
 function validText(value: unknown): value is string {
@@ -247,7 +276,7 @@ function usageLines(counts: Record<string, number>, inner: number, prefix = '') 
 }
 
 function cards(plan: Checklist | null, task: Checklist | null, waits: Waiting[], runs: Run[],
-               folds: Folds, counts: Usage, inner: number, density: Density) {
+               folds: Folds, counts: Usage, a: Activity, inner: number, density: Density) {
   const out: Card[] = []
   if (plan) out.push(checklistCard('plan', plan, inner, !!folds.plan, density))
   if (task) {
@@ -260,6 +289,15 @@ function cards(plan: Checklist | null, task: Checklist | null, waits: Waiting[],
         lines: density === 'fold' ? lines.slice(0, 1) : lines,
       })
     }
+  }
+  if (showAuto(a)) {
+    const rows = ['No task set - recent activity', ...a.recent.map((label, i) =>
+      (a.active && i === a.recent.length - 1 ? icons.in_progress : '›') + ' ' + label)]
+    const lines = rows.flatMap(row => wrapIndent(row, inner).map(text => [{ text, dim: !a.active }]))
+    out.push({
+      key: 'auto', label: 'AUTO', count: a.active ? a.calls + ' calls' : 'last turn',
+      color: palette.muted, isFolded: !!folds.auto, lines: density === 'fold' ? lines.slice(0, 1) : lines,
+    })
   }
   if (waits.length) out.push({
     key: 'waits', label: 'NEEDS LINE', count: String(waits.length), color: palette.mars, isFolded: !!folds.waits,
@@ -279,9 +317,9 @@ function height(list: Card[]) {
 }
 
 function layout(plan: Checklist | null, task: Checklist | null, waits: Waiting[], runs: Run[],
-                folds: Folds, counts: Usage, columns: number, room: number) {
+                folds: Folds, counts: Usage, a: Activity, columns: number, room: number) {
   const inner = Math.max(8, columns - 4) // round border plus one cell of padding each side
-  const draw = (density: Density) => cards(plan, task, waits, runs, folds, counts, inner, density)
+  const draw = (density: Density) => cards(plan, task, waits, runs, folds, counts, a, inner, density)
   const full = draw('full')
   if (height(full) <= room) return full
   const compact = draw('compact')
@@ -447,13 +485,32 @@ export const register: Register = on => {
     return { sections: [...sections, instructions] }
   })
 
+  // Only the main loop owns the session-only activity. Keep its last rows until the next turn.
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) await update($, activity, () => ({ ...emptyActivity, active: true }))
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    if (e.agentId === undefined) await update($, activity, a => ({ ...a, active: false }))
+    return next(e)
+  })
+
   // Count attempts at entry. Overlapping calls update shared atoms independently,
   // and finishing a call only removes its own label, even after a task reset.
   // A plain counter stands in for a missing tool_use_id: the module has no Node or DOM crypto.
   // Intent (Line, 2026-12-23): delay running labels by 1500 ms to reduce band jitter.
   let localCall = 0
   on('tool.call', async ($, e, next) => {
-    if (e.tool === 'mcp__progress-board__progress') return next(e)
+    const main = e.agentId === undefined
+    if (e.tool === 'mcp__progress-board__progress') {
+      if (main) await update($, activity, a => ({ ...a, progressCalls: a.progressCalls + 1 }))
+      return next(e)
+    }
+    if (main) {
+      const recent = activityLabel(e)
+      await update($, activity, a => ({ ...a, calls: a.calls + 1, recent: [...a.recent, recent].slice(-5) }))
+    }
     const group = e.tool === 'Skill' ? 'skills' : 'tools'
     const server = /^mcp__(.+?)__/.exec(e.tool)?.[1]
     const key = e.tool === 'Skill' ? e.skill || '?' : server?.replace(/^claude_ai_/, '') ?? e.tool
@@ -469,8 +526,9 @@ export const register: Register = on => {
       added = update($, running, calls => [...calls, { id, label }])
       return added
     })
+    let result
     try {
-      return await next(e)
+      result = await next(e)
     } finally {
       timer.cancel()
       if (added) {
@@ -478,6 +536,16 @@ export const register: Register = on => {
         await update($, running, calls => calls.filter(call => call.id !== id))
       }
     }
+    if (!main || result.deny !== undefined) return result
+    const current = await read($, activity)
+    if (!showAuto(current) || current.nudged) return result
+    let claimed = false
+    await update($, activity, a => {
+      // A version conflict retries this callback. Only the final attempt owns the reminder.
+      claimed = showAuto(a) && !a.nudged
+      return claimed ? { ...a, nudged: true } : a
+    })
+    return claimed ? { ...result, context: [...(result.context ?? []), NUDGE] } : result
   })
 
   on('tool.run', { tool: 'mcp__progress-board__progress' }, ($, e) => {
@@ -548,6 +616,7 @@ export const register: Register = on => {
     const room = Math.max(1, Math.min(e.props.scroll.bodyRows, (e.viewport?.rows ?? 24) - 4))
     const state = await Promise.all([
       read($, plan), read($, task), read($, waiting), read($, runs), read($, folded), read($, usage),
+      read($, activity),
     ])
     const list = layout(...state, e.props.bodyColumns, room)
     if (!list.length) return (
@@ -590,8 +659,8 @@ export const register: Register = on => {
   // One line above the prompt: always in sight, and one click opens or hides the pane.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
-    const [planList, taskList, waits, calls] = await Promise.all([
-      read($, plan), read($, task), read($, waiting), read($, running), read($, isOpen),
+    const [planList, taskList, waits, calls, a] = await Promise.all([
+      read($, plan), read($, task), read($, waiting), read($, running), read($, activity), read($, isOpen),
     ])
     const list = taskList ?? planList
     const shown = (await $.ui.panes()).some(pane => pane.id === PANE && pane.isShown)
@@ -604,6 +673,7 @@ export const register: Register = on => {
         {list && <Text color={palette.kafka} bold>{icons.in_progress + ' ' + fraction(list)}</Text>}
         {list && <Text>{bar(list, 10, false).map(part => <Text color={part.color}>{part.text}</Text>)}</Text>}
         {label && <Box flexShrink={1}><Text wrap="truncate-end">{label}</Text></Box>}
+        {!list && showAuto(a) && <Box flexShrink={1}><Text color={palette.muted} wrap="truncate-end">{'◌ ' + a.recent.at(-1)}</Text></Box>}
         {latest && <Text color={palette.muted}>{'⚙ ' + latest.label}</Text>}
         {waits.length > 0 && <Text color={palette.mars}>{'⏳ ' + waits.length + ' awaiting Line'}</Text>}
         <Button key="toggle" label={shown ? 'Hide board' : 'Show board'} onPress={async () => {

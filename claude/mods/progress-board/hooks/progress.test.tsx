@@ -5,8 +5,8 @@ import { restoreLoaded, wrapIndent } from './register'
 import { recentFolders, parseRun, newest, runRow } from './runs'
 
 const tool = 'mcp__progress-board__progress'
-const task = { action: 'set_task', title: 'Fix login', items: [' read code ', 'write test', 'fix', 'verify'] }
-const plan = { action: 'set_plan', title: 'Release', items: ['one', 'two', 'three', 'four', 'five'] }
+const task = { action: 'set_task' as const, title: 'Fix login', items: [' read code ', 'write test', 'fix', 'verify'] }
+const plan = { action: 'set_plan' as const, title: 'Release', items: ['one', 'two', 'three', 'four', 'five'] }
 const wait = { action: 'wait_add', text: 'Line: push ok for line-harness' }
 
 function board($: Engine, on: On) {
@@ -102,19 +102,19 @@ test('prompt.submit, turn.start and turn.complete leave the board empty', async 
   on('ui.panes', () => ({ value: [] }))
   const panel = await pane($, 40)
   const strip = await band($)
-  const empty = async () => {
-    expect(writes).toEqual([])
+  const empty = async (expected: string[]) => {
+    expect(writes).toEqual(expected)
     expect(data.size).toBe(0)
     expect(await lines(panel)).toEqual(['No checklist yet.', 'Tasks with 3+ steps show up here.'])
     expect(await lines(strip)).toEqual(['Show board'])
     expect(await status()).toBeUndefined()
   }
   expect(await $.prompt.submit(prompt)).toEqual({ text: prompt.text })
-  await empty()
+  await empty([])
   expect(await $.turn.start(turn)).toEqual({ turnId: turn.turnId })
-  await empty()
+  await empty(['activity'])
   expect(await $.turn.complete(answer)).toEqual({ text: answer.answer })
-  await empty()
+  await empty(['activity', 'activity'])
   await strip.unmount()
   await panel.unmount()
 })
@@ -132,7 +132,7 @@ test('prompt and turn events preserve finished checklists, waits and usage', asy
   const before = writes.length
   await $.prompt.submit(prompt)
   await $.turn.complete(answer)
-  expect(writes.slice(before)).toEqual([])
+  expect(writes.slice(before)).toEqual(['activity'])
   expect(values.usage).toEqual(shaped({ tools: { Read: 1 }, skills: {} }))
   expect(await status()).toBe('☑ task 1/1 · ⏳ 1 awaiting Line')
 })
@@ -436,6 +436,288 @@ const bash = { tool: 'Bash', command: 'x' } as const
 const readFile = { tool: 'Read', file_path: '/a' } as const
 const skill = { tool: 'Skill', skill: 'cx-verify' } as const
 
+const nudge = '[PROGRESS] This turn has made 3+ tool calls and the board has no task for it. Call mcp__progress-board__progress set_task now with the remaining steps (short English), then update each step as it starts and ends.'
+const fresh = { calls: 0, progressCalls: 0, nudged: false, recent: [], active: true }
+const autoTitle = 'No task set - recent activity'
+
+async function startTurn($: Engine, on: On) {
+  const state = board($, on)
+  host(on, {})
+  events(on)
+  on('tool.call', () => ({ result: 'ok' }))
+  await $.turn.start(turn)
+  return state
+}
+
+test('turn tracking resets main activity, preserves completed calls and ignores agent turns', async ($, on) => {
+  const { values, writes } = await startTurn($, on)
+  expect(values.activity).toEqual(shaped(fresh))
+  await $.tool.call(readFile)
+  const before = writes.length
+  expect(await $.turn.start({ ...turn, agentId: 'child' })).toEqual({ turnId: turn.turnId })
+  expect(await $.turn.complete({ ...answer, agentId: 'child' })).toEqual({ text: answer.answer })
+  expect(writes.slice(before)).toEqual([])
+  expect(await $.turn.complete(answer)).toEqual({ text: answer.answer })
+  expect(values.activity).toEqual(shaped({ ...fresh, calls: 1, recent: ['Read a'], active: false }))
+  expect(await $.turn.start(turn)).toEqual({ turnId: turn.turnId })
+  expect(values.activity).toEqual(shaped(fresh))
+})
+
+test('counting separates progress, ignores agent calls and keeps five main labels in entry order', async ($, on) => {
+  const { values, writes } = await startTurn($, on)
+  await $.tool.call({ ...bash, agentId: 'child' })
+  await $.tool.call({ tool, ...plan, agentId: 'child' })
+  expect(values.activity).toEqual(shaped(fresh))
+  expect(values.usage).toEqual(shaped({ tools: { Bash: 1 }, skills: {} }))
+  await $.tool.call({ tool, ...task })
+  for (const description of ['a', 'b', 'c', 'd', 'e', 'f'])
+    await $.tool.call({ ...bash, description })
+  expect(values.activity).toEqual(shaped({
+    ...fresh, calls: 6, progressCalls: 1, recent: ['b', 'c', 'd', 'e', 'f'],
+  }))
+  expect(writes.filter(key => key === 'activity')).toHaveLength(8)
+})
+
+test('activity labels use descriptions, basenames, patterns, skills, searches and MCP names', async ($, on) => {
+  const { values } = await startTurn($, on)
+  const cases: [Record<string, unknown>, string][] = [
+    [{ ...bash, description: 'Check\r\n\tfiles' }, 'Check files'],
+    [{ tool: 'PowerShell', description: 'Run sync selftest' }, 'Run sync selftest'],
+    [{ tool: 'Edit', file_path: 'C:\\a\\b\\register.tsx' }, 'Edit register.tsx'],
+    [{ tool: 'Write', file_path: '/a/b/out.txt' }, 'Write out.txt'],
+    [readFile, 'Read a'],
+    [{ tool: 'NotebookEdit', notebook_path: '/a/n.ipynb' }, 'NotebookEdit n.ipynb'],
+    [{ tool: 'Grep', pattern: 'abc' }, 'Grep abc'],
+    [{ tool: 'Glob', pattern: '**/*.ts' }, 'Glob **/*.ts'],
+    [{ tool: 'Agent', description: 'review' }, 'Agent review'],
+    [skill, 'Skill cx-verify'],
+    [{ tool: 'WebSearch', query: 'new docs' }, 'Search new docs'],
+    [{ tool: 'mcp__plane__workitem' }, 'plane workitem'],
+    [{ tool: 'mcp__claude_ai_Figma__get_screenshot' }, 'Figma get_screenshot'],
+    [{ tool: 'Grep', pattern: 'x'.repeat(74) + '🔎end' }, 'Grep ' + 'x'.repeat(74) + '🔎'],
+  ]
+  for (const [input, label] of cases) {
+    await $.tool.call(input as never)
+    expect((values.activity as { value: { recent: string[] } }).value.recent.at(-1)).toBe(label)
+  }
+})
+
+test('activity labels fall back to tool names for empty, missing, invalid and unknown inputs', async ($, on) => {
+  const { values } = await startTurn($, on)
+  for (const input of [{ ...bash, description: '' }, { tool: 'PowerShell', description: 3 },
+    { tool: 'Read' }, { tool: 'NotebookEdit', file_path: '/a/n.ipynb' },
+    { tool: 'Glob', pattern: false }, { tool: 'WebSearch' },
+    { tool: 'Agent', description: null }, { tool: 'Skill' }, { tool: 'Other', text: 'ignored' }]) {
+    await $.tool.call(input as never)
+    expect((values.activity as { value: { recent: string[] } }).value.recent.at(-1)).toBe(input.tool)
+  }
+})
+
+test('AUTO appears at three calls, highlights the newest and dims every last-turn line', async ($, on) => {
+  const { status } = await startTurn($, on)
+  const ui = await pane($, 40)
+  await $.tool.call(readFile)
+  await $.tool.call(bash)
+  expect(await lines(ui)).toEqual(['No checklist yet.', 'Tasks with 3+ steps show up here.'])
+  await $.tool.call(skill)
+  expect(await lines(ui)).toEqual(['▾ AUTO  3 calls', autoTitle, '› Read a', '› Bash', '▣ Skill cx-verify'])
+  expect(await status()).toBeUndefined()
+  await $.turn.complete(answer)
+  const body = [autoTitle, '› Read a', '› Bash', '› Skill cx-verify']
+  expect(await lines(ui)).toEqual(['▾ AUTO  last turn', ...body])
+  const texts = await ui.findAll({ type: 'Text' })
+  for (const row of body) expect(texts.some(t => t.text === row && t.props.dimColor)).toBe(true)
+  await ui.unmount()
+})
+
+test('progress removes AUTO immediately and suppresses it and the nudge for later calls', async ($, on) => {
+  await startTurn($, on)
+  const ui = await pane($, 40, 40)
+  for (let i = 0; i < 3; i++) await $.tool.call(bash)
+  expect(await lines(ui)).toContain('▾ AUTO  3 calls')
+  await $.tool.call({ tool, ...task })
+  expect((await lines(ui)).join('')).not.toContain('AUTO')
+  await $.turn.start(turn)
+  await $.tool.call({ tool, ...task })
+  for (let i = 0; i < 5; i++) expect(await $.tool.call(bash)).toEqual({ result: 'ok' })
+  expect((await lines(ui)).slice(-2)).toEqual(['▾ TOOLS  5 calls', 'Bash 5'])
+  expect((await lines(ui)).join('')).not.toContain('AUTO')
+  await ui.unmount()
+})
+
+test('AUTO follows NOW before NEEDS LINE and folds to its first line in a short pane', async ($, on) => {
+  const { call } = await startTurn($, on)
+  await call(task)
+  await call(wait)
+  await $.turn.start(turn)
+  for (let i = 0; i < 3; i++) await $.tool.call(bash)
+  const ui = await pane($, 40, 40)
+  const rows = await lines(ui)
+  expect(rows[0]).toBe('▾ NOW  0/4')
+  expect(rows.indexOf('▾ AUTO  3 calls')).toBeGreaterThan(rows.indexOf('▾ NOW  0/4'))
+  expect(rows.slice(-7)).toEqual(['▾ AUTO  3 calls', autoTitle, '› Bash', '› Bash', '▣ Bash', '▾ NEEDS LINE  1', '◆ ' + wait.text])
+  await ui.unmount()
+  const compact = await pane($, 40, 24)
+  expect((await lines(compact)).slice(-7)).toEqual(rows.slice(-7))
+  await compact.unmount()
+  const short = await pane($, 40, 8)
+  expect((await lines(short)).slice(-4)).toEqual(['▾ AUTO  3 calls', autoTitle, '▾ NEEDS LINE  1', '◆ ' + wait.text])
+  await short.unmount()
+})
+
+test('AUTO wraps long activity without clipping at 30 columns', async ($, on) => {
+  await startTurn($, on)
+  await $.tool.call(bash)
+  await $.tool.call(readFile)
+  await $.tool.call({ ...bash, description: 'x'.repeat(80) })
+  const ui = await pane($, 30)
+  const rows = await lines(ui)
+  expect(rows.every(row => row.length <= 26)).toBe(true)
+  expect(rows.slice(-4)).toEqual(['▣ ' + 'x'.repeat(24), '  ' + 'x'.repeat(24), '  ' + 'x'.repeat(24), '  ' + 'x'.repeat(8)])
+  await ui.unmount()
+})
+
+test('band shows the newest muted AUTO label only without either checklist', async ($, on) => {
+  on('ui.panes', () => ({ value: [] }))
+  const { call } = await startTurn($, on)
+  const ui = await band($)
+  await $.tool.call(bash)
+  await $.tool.call(readFile)
+  expect(await lines(ui)).toEqual(['Show board'])
+  await $.tool.call(skill)
+  expect(await lines(ui)).toEqual(['◌ Skill cx-verify', 'Show board'])
+  expect((await ui.find({ type: 'Text', text: /◌/ }))?.props).toMatchObject({ color: '#B4AFC4', wrap: 'truncate-end' })
+  await call(plan)
+  expect(await lines(ui)).toEqual(['▣ 0/5', '░░░░░░░░░░', 'Show board'])
+  await call({ action: 'clear' })
+  await call(task)
+  expect(await lines(ui)).toEqual(['▣ 0/4', '░░░░░░░░░░', 'Show board'])
+  await call({ action: 'clear' })
+  await $.tool.call({ tool, action: 'clear' })
+  expect(await lines(ui)).toEqual(['Show board'])
+  await ui.unmount()
+})
+
+test('nudge appends to context once per main turn and preserves result metadata', async ($, on) => {
+  const { values } = board($, on)
+  mock.clock(on)
+  events(on)
+  const original = { result: 'ok', text: 'output', ref: 7, context: ['existing'] }
+  on('tool.call', () => original)
+  for (const turnId of ['first', 'second']) {
+    await $.turn.start({ ...turn, turnId })
+    expect(await $.tool.call(bash)).toEqual(original)
+    expect(await $.tool.call(readFile)).toEqual(original)
+    expect(await $.tool.call({ ...bash, agentId: 'child' })).toEqual(original)
+    expect(await $.tool.call(skill)).toEqual({ ...original, context: ['existing', nudge] })
+    expect(await $.tool.call(bash)).toEqual(original)
+    expect(values.activity).toMatchObject({ value: { nudged: true, calls: 4 } })
+    await $.turn.complete({ ...answer, turnId })
+  }
+})
+
+test('a deny counts without consuming the nudge and an agent cannot claim it', async ($, on) => {
+  const { values } = board($, on)
+  mock.clock(on)
+  events(on)
+  on('tool.call', (_, e) => e.tool === 'Bash' ? { deny: 'blocked' } : { result: 'ok' })
+  await $.turn.start(turn)
+  await $.tool.call(readFile)
+  await $.tool.call(readFile)
+  expect(await $.tool.call(bash)).toEqual({ deny: 'blocked' })
+  expect(await $.tool.call({ ...readFile, agentId: 'child' })).toEqual({ result: 'ok' })
+  expect(values.activity).toMatchObject({ value: { calls: 3, nudged: false } })
+  expect(await $.tool.call(readFile)).toEqual({ result: 'ok', context: [nudge] })
+})
+
+test('overlapping calls crossing three count at entry and claim exactly one nudge', async ($, on) => {
+  const { values } = board($, on)
+  mock.clock(on)
+  events(on)
+  const both = signal(), release = signal()
+  let entered = 0
+  on('tool.call', async () => {
+    if (++entered === 4) both.send()
+    if (entered >= 3) await release.ready
+    return { result: 'ok' }
+  })
+  await $.turn.start(turn)
+  await $.tool.call(readFile)
+  await $.tool.call(readFile)
+  const pending = Promise.all([$.tool.call(bash), $.tool.call(skill)])
+  await both.ready
+  const atEntry = values.activity
+  release.send()
+  const results = await pending
+  expect(atEntry).toMatchObject({ value: { calls: 4, nudged: false } })
+  expect(results.filter(r => r.context)).toEqual([{ result: 'ok', context: [nudge] }])
+  expect(results.filter(r => !r.context)).toEqual([{ result: 'ok' }])
+})
+
+test('a slow nudge claim cannot start a running label after the tool finishes', async ($, on) => {
+  const clock = mock.clock(on)
+  const writes: string[] = []
+  events(on)
+  const claiming = signal(), finish = signal()
+  on('tool.call', () => ({ result: 'ok' }))
+  on('state.set', async (_, e, next) => {
+    if (e.plugin === 'progress-board') writes.push(e.key)
+    if (e.plugin === 'progress-board' && e.key === 'activity' && e.value?.value.nudged) {
+      claiming.send()
+      await finish.ready
+    }
+    return next(e)
+  })
+  await $.turn.start(turn)
+  await $.tool.call(readFile)
+  await $.tool.call(readFile)
+  const pending = $.tool.call(bash)
+  await Promise.race([claiming.ready, pending])
+  await clock.advance(1500)
+  finish.send()
+  expect(await pending).toEqual({ result: 'ok', context: [nudge] })
+  expect(writes).not.toContain('running')
+})
+
+test('progress during the third call prevents a pending nudge', async ($, on) => {
+  const { values } = board($, on)
+  mock.clock(on)
+  events(on)
+  const started = signal(), finish = signal()
+  on('tool.call', async (_, e) => {
+    if (e.tool === 'Bash') {
+      started.send()
+      await finish.ready
+    }
+    return { result: 'ok' }
+  })
+  await $.turn.start(turn)
+  await $.tool.call(readFile)
+  await $.tool.call(readFile)
+  const pending = $.tool.call(bash)
+  await started.ready
+  await $.tool.call({ tool, ...task })
+  finish.send()
+  expect(await pending).toEqual({ result: 'ok' })
+  expect(values.activity).toMatchObject({ value: { calls: 3, progressCalls: 1, nudged: false } })
+})
+
+test('activity is not persisted when AUTO is folded and reopened', async ($, on) => {
+  const data = storage(on)
+  await startTurn($, on)
+  for (let i = 0; i < 3; i++) await $.tool.call(bash)
+  expect(data.size).toBe(0)
+  const ui = await pane($, 40)
+  await ui.press({ key: 'auto' })
+  expect(await lines(ui)).toEqual(['▸ AUTO  3 calls'])
+  expect(data.get('board:mine')).toEqual({
+    savedAt: now, plan: null, task: null, waiting: [], waitSequence: 0, folded: { auto: true },
+  })
+  await ui.press({ key: 'auto' })
+  expect(await lines(ui)).toContain('▣ Bash')
+  await ui.unmount()
+})
+
 test('usage follows the task, excludes progress and survives plan, update and wait actions', async ($, on) => {
   const { call, values } = board($, on)
   const seen: string[] = []
@@ -486,9 +768,9 @@ for (const clear of [{ action: 'clear', list: 'task' }, { action: 'clear' }]) {
 }
 
 test('usage sorts and wraps whole entries, cutting only oversized entries and squeezing last', async ($, on) => {
-  const { call } = board($, on)
+  board($, on)
   on('tool.call', () => ({ result: {} }))
-  await call(task)
+  await $.tool.call({ tool, ...task })
   await $.tool.call({ tool: 'mcp__claude_ai_Figma__get_screenshot' })
   await $.tool.call(readFile)
   await $.tool.call(skill)
