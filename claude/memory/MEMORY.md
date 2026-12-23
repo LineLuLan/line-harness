@@ -54,5 +54,6 @@
 - [STA progress tracker](feedback-sta-progress-tracker.md) — 9/12 Line: artifact Store Team Access có mục tiến độ, cập nhật sau mỗi task xong; hiện 403 không có quyền ghi
 - [TwoHearts Plane PM](twohearts-plane-pm.md) — 11/12: Plane tự host <internal plane host>/twohearts-pm, MCP `plane` đã nối; Line theo dõi + chỉnh workspace tại đây; đọc tự do, tự ghi bình luận + đổi state, ghi khác hỏi Line (plane-write-guard)
 - [Hỏi bằng option](feedback-ask-with-options.md) — 12/12 Line: cần Line duyệt/chọn thì mở hộp AskUserQuestion có option, không hỏi chữ trơn
+- [Work-repo ontology plan](work-repo-ontology-plan.md) — 23/12 Line duyệt: ontology tất định cho repo làm việc (backend trước, đo 2 tuần) + skill verify backend thật
 - [progress-board mod](progress-board-mod.md) — 23/12: khung checklist tiến độ mọi phiên; task 3+ bước thì gọi tool progress (set_task/update/wait_add)
 - [Không dừng trước hạn](feedback-no-stop-before-deadline.md) — 5/12 Line: lệnh nền bị tắt vì RAM thì không chạy lại lệnh đó, nhưng làm tiếp việc khác tới giờ Line giao

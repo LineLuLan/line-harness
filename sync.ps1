@@ -4,6 +4,7 @@ param(
     [string]$MemoryDir = "$env:USERPROFILE\.claude\projects\C--Users-ADMIN\memory",
     [string]$RepoRoot = $PSScriptRoot,
     [string]$Replacements = 'D:\Backups\pii-clean-2026-11-15\replacements.txt',
+    [string]$ManifestPath = "$env:USERPROFILE\.claude\state\sync-manifest.json",
     [switch]$DryRun
 )
 Set-StrictMode -Version 2.0
@@ -157,12 +158,28 @@ function Assert-TargetParents([string]$target) {
     throw 'Target outside repository'
 }
 
+function Write-AtomicFile([string]$target, [byte[]]$bytes, [bool]$replace) {
+    $parent = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+    # Create an exclusive sibling. Replacing the directory entry preserves other hard links.
+    $temp = Join-Path $parent.FullName ([IO.Path]::GetRandomFileName())
+    $stream = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        try { $stream.Write($bytes, 0, $bytes.Length) }
+        finally { $stream.Dispose() }
+        if ($replace) { [IO.File]::Replace($temp, $target, [NullString]::Value) }
+        else { [IO.File]::Move($temp, $target) }
+    } finally {
+        if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) }
+    }
+}
+
 $RepoRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RepoRoot)
 $mirror = Join-Path $RepoRoot 'claude'
 $linkedDirectories = @{}
 $source = Get-MirrorIndex $LiveClaude $MemoryDir -Source
 $destination = Get-MirrorIndex $mirror (Join-Path $mirror 'memory')
 $changes = New-Object 'System.Collections.Generic.List[object]'
+$hashes = [ordered]@{}
 $new = 0
 $updated = 0
 $unchanged = 0
@@ -180,6 +197,8 @@ foreach ($path in ($source.Keys | Sort-Object)) {
     }
     if ($file.Extension -notin $extensions -or $file.Name -match '(\.bak|\.log$|\.tmp$|^\.env|credential|^auth\.json$)' -or
         $path -match '\\(node_modules|__pycache__|\.claude-plugin\\types)\\' -or
+        # Work-repo ontology snapshots describe private company code; they never go public (2026-12-24).
+        $path -match '^claude\\ontology\\repos\\' -or
         ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         $skipped++
         continue
@@ -187,6 +206,13 @@ foreach ($path in ($source.Keys | Sort-Object)) {
 
     try { $bytes = [IO.File]::ReadAllBytes($file.FullName) }
     catch { throw "Could not read source file $index" }
+    # Record the exact live bytes before BOM handling, redaction and the unchanged-file shortcut.
+    if (-not $DryRun) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $h = $sha.ComputeHash($bytes) }
+        finally { $sha.Dispose() }
+        $hashes[$path] = -join ($h | ForEach-Object { $_.ToString('x2') })
+    }
     $offset = 0
     if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xef -and $bytes[1] -eq 0xbb -and $bytes[2] -eq 0xbf) { $offset = 3 }
     $value = $utf8.GetString($bytes, $offset, $bytes.Length - $offset)
@@ -240,21 +266,17 @@ if ($leakExit -eq 0) {
 }
 if (-not $DryRun -and $leakExit -eq 0) {
     foreach ($change in $changes) {
-        $target = $change.Target
-        Assert-TargetParents $target
-        $parent = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-        # Create an exclusive sibling. Replacing the directory entry preserves other hard links.
-        $temp = Join-Path $parent.FullName ([IO.Path]::GetRandomFileName())
-        $stream = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
-        try {
-            try { $stream.Write($change.Bytes, 0, $change.Bytes.Length) }
-            finally { $stream.Dispose() }
-            if ($change.Updated) { [IO.File]::Replace($temp, $target, [NullString]::Value) }
-            else { [IO.File]::Move($temp, $target) }
-        } finally {
-            if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) }
-        }
+        Assert-TargetParents $change.Target
+        Write-AtomicFile $change.Target $change.Bytes $change.Updated
     }
+    # Publish the DRIFT baseline only after all mirror writes succeed, including a no-change sync.
+    $ManifestPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ManifestPath)
+    $manifest = [ordered]@{
+        version = 1
+        syncedAt = [datetime]::UtcNow.ToString('o')
+        files = $hashes
+    } | ConvertTo-Json -Depth 4
+    Write-AtomicFile $ManifestPath ($utf8.GetBytes($manifest)) ([IO.File]::Exists($ManifestPath))
 }
 $only = @($destination.Keys | Where-Object { -not $source.ContainsKey($_) } | Sort-Object)
 Write-Output "sync: new=$new updated=$updated unchanged=$unchanged skipped=$skipped only-in-repo=$($only.Count) dryrun=$($DryRun.IsPresent.ToString().ToLowerInvariant())"

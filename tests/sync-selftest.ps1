@@ -9,6 +9,7 @@ $live = Join-Path $fixture 'live'
 $memory = Join-Path $fixture 'project memory'
 $repo = Join-Path $fixture 'repo'
 $rules = Join-Path $fixture 'rules.txt'
+$manifestPath = Join-Path $fixture 'state\sync-manifest.json'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $ownsFixture = $false
 $failed = $false
@@ -20,7 +21,8 @@ function Put-Text($base, $relative, $value, $encoding = $utf8) {
 }
 
 function Run-Sync([switch]$DryRun) {
-    $arguments = @('-LiveClaude', $live, '-MemoryDir', $memory, '-RepoRoot', $repo, '-Replacements', $rules)
+    $arguments = @('-LiveClaude', $live, '-MemoryDir', $memory, '-RepoRoot', $repo, '-Replacements', $rules,
+        '-ManifestPath', $manifestPath)
     if ($DryRun) { $arguments += '-DryRun' }
     # Capture the child process's terminating error for the blocked-junction assertion.
     $ErrorActionPreference = 'Continue'
@@ -64,6 +66,7 @@ try {
     Put-Text $live 'docs\large.md' ('z' * (2MB + 1))
 
     $run = Run-Sync -DryRun
+    Check 'dry run creates no manifest' (-not [IO.File]::Exists($manifestPath))
     Check 'dry run reports changes without creating the destination' (
         $run.Code -eq 0 -and -not (Test-Path -LiteralPath $repo) -and
         $run.Lines -contains 'sync: new=10 updated=0 unchanged=0 skipped=12 only-in-repo=0 dryrun=true')
@@ -74,6 +77,12 @@ try {
     $mirror = Join-Path $repo 'claude'
     Check 'new files detected' ($run.Code -eq 0 -and $run.Lines -contains 'NEW claude\CLAUDE.md' -and
         $run.Lines -contains 'sync: new=10 updated=0 unchanged=0 skipped=12 only-in-repo=0 dryrun=false')
+    Check 'clean sync writes a manifest' ([IO.File]::Exists($manifestPath))
+    $manifest = [IO.File]::ReadAllText($manifestPath) | ConvertFrom-Json
+    $guideHash = (Get-FileHash -LiteralPath (Join-Path $live 'CLAUDE.md') -Algorithm SHA256).Hash.ToLowerInvariant()
+    Check 'manifest hashes raw bytes including BOM before redaction' (
+        $manifest.version -eq 1 -and $manifest.syncedAt -cmatch '^\d{4}-\d\d-\d\dT.*Z$' -and
+        $manifest.files.'claude\CLAUDE.md' -ceq $guideHash)
     $actualBytes = [IO.File]::ReadAllBytes((Join-Path $mirror 'CLAUDE.md'))
     $expectedBytes = $bom.GetPreamble() + $bom.GetBytes($expected)
     Check 'ordered literal and regex rules preserve BOM, UTF-8 and mixed line endings' (
@@ -86,6 +95,9 @@ try {
     $excludedCopies = @($excluded | Where-Object { Test-Path -LiteralPath (Join-Path $mirror $_) })
     Check 'filters and mirror boundaries' ($excludedCopies.Count -eq 0 -and
         [IO.File]::Exists((Join-Path $mirror 'memory\note.md')))
+    $keys = @($manifest.files.PSObject.Properties.Name)
+    Check 'manifest excludes skipped files' ($keys.Count -eq 10 -and
+        @($excluded | Where-Object { "claude\$_" -in $keys }).Count -eq 0)
 
     $old = [datetime]::UtcNow.AddDays(-7)
     [IO.File]::SetLastWriteTimeUtc($plain, $old)
@@ -101,6 +113,19 @@ try {
         [IO.File]::GetLastWriteTimeUtc($plain) -eq $stamp)
     Check 'repo-only file is listed after summary and retained' ($run.Lines[-1] -ceq 'ONLY-IN-REPO claude\hooks\orphan.md' -and
         [IO.File]::ReadAllText((Join-Path $mirror 'hooks\orphan.md')) -ceq 'keep')
+    $manifest = [IO.File]::ReadAllText($manifestPath) | ConvertFrom-Json
+    $settingsHash = (Get-FileHash -LiteralPath (Join-Path $live 'settings.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+    Check 'replacement manifest includes updated and unchanged files' (
+        $manifest.files.'claude\settings.json' -ceq $settingsHash -and $manifest.files.'claude\CLAUDE.md' -ceq $guideHash)
+
+    [IO.File]::WriteAllText($manifestPath, '{}', $utf8)
+    $run = Run-Sync -DryRun
+    Check 'clean dry run preserves existing manifest' ($run.Code -eq 0 -and [IO.File]::ReadAllText($manifestPath) -ceq '{}')
+    $run = Run-Sync
+    $saved = [IO.File]::ReadAllText($manifestPath)
+    $manifest = $saved | ConvertFrom-Json
+    Check 'no-change sync rebuilds the full manifest' ($run.Code -eq 0 -and
+        @($manifest.files.PSObject.Properties.Name).Count -eq 10 -and $manifest.files.'claude\CLAUDE.md' -ceq $guideHash)
 
     Put-Text $live 'settings.json' '{"revision":3}'
     Put-Text $live 'bin\pending.txt' 'pending'
@@ -109,6 +134,7 @@ try {
     Put-Text $memory 'unsafe.md' $message
     foreach ($dry in @($false, $true)) {
         $run = Run-Sync -DryRun:$dry
+        Check "blocked sync preserves manifest (dryrun=$dry)" ([IO.File]::ReadAllText($manifestPath) -ceq $saved)
         $hits = @($run.Lines | Where-Object { $_ -like 'LEAK *' })
         Check "masked email, allowlist and zero writes (dryrun=$dry)" ($run.Code -eq 2 -and $hits.Count -eq 1 -and
             $hits[0] -cmatch '^LEAK .*claude\\memory\\unsafe\.md:2' -and $hits[0].Contains('j***@corp.test') -and
@@ -142,6 +168,7 @@ try {
     $live = Join-Path $fixture 'link-live'
     $memory = Join-Path $fixture 'link-memory'
     $repo = Join-Path $fixture 'link-repo'
+    $manifestPath = Join-Path $fixture 'link-state\sync-manifest.json'
     $mirror = Join-Path $repo 'claude'
     $rules = Join-Path $fixture 'rules.txt'
     Put-Text $live 'bin\safe.md' 'new bytes'
@@ -150,6 +177,7 @@ try {
     $run = Run-Sync
     Check 'rule match in source filename hides the name and blocks the batch' ($run.Code -eq 2 -and
         $run.Lines -contains 'LEAK path rule 2' -and -not $run.Text.Contains($left) -and -not (Test-Path -LiteralPath $repo))
+    Check 'leak creates no manifest' (-not [IO.File]::Exists($manifestPath))
     [IO.File]::Delete((Join-Path $memory $unsafeName))
 
     $unsafeName = $tokens[0] + '.md'

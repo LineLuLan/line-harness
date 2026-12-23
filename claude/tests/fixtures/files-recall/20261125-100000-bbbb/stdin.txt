@@ -1,0 +1,4 @@
+FILES:
+- create claude/bin/repo-ontology.js
+- modify src/modules/access/
+PATTERNS: docs/INDEX.md

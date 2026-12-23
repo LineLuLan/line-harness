@@ -1,0 +1,10 @@
+{
+  "repos": [
+    {
+      "name": "twohearts-delivery-backend",
+      "gitDir": "D:/01_Workspaces/TwoHearts/twohearts-delivery-backend",
+      "ref": "origin/staging",
+      "fetch": { "remote": "origin", "branch": "staging", "minHours": 6 }
+    }
+  ]
+}

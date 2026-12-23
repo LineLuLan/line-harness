@@ -372,6 +372,17 @@
         ]
       },
       {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:\\Users\\ADMIN\\.claude\\bin\\repo-ontology.js\" --config \"C:\\Users\\ADMIN\\.claude\\ontology\\repos.config.json\" --if-stale",
+            "timeout": 120,
+            "async": true
+          }
+        ]
+      },
+      {
         "hooks": [
           {
             "type": "command",

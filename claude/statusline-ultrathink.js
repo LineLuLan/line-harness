@@ -565,10 +565,10 @@ function recentDispatches(sessionId) {
 const dispatches = recentDispatches(sid);
 
 // === Line 1: brand · model · context bar · cost ===
-// Animated brand: statusline re-renders every few hundred ms while active, so
-// picking a frame from wall-clock time yields a shimmer with zero extra cost.
-const frame = Math.floor(Date.now() / 200);
-const star = ['✦', '✧', '✶', '✧'][frame % 4];
+// Static brand (Line, 2026-12-23: the screen jittered). The old wall-clock shimmer made every
+// render differ, so the whole status block repainted on each tick. Same gradient, no motion.
+const frame = 0;
+const star = '✶';
 const GRAD = [141, 147, 183, 219, 213, 219, 183, 147]; // lavender→pink wave
 const brandText = 'Line Terminal';
 let brand = '';

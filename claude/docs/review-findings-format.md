@@ -2,7 +2,7 @@
 
 Paste this contract into Fable, Codex or supervisor review prompts.
 
-After the VERDICT line, append one fenced block with the exact lowercase info string `findings`. Put a JSON array inside it. Use `[]` when there are no findings. Do not add prose inside the array. The final closed `findings` block wins if more than one is present. Other code fences, including examples inside a larger fence, are ignored. An unclosed fence is not a block.
+After the VERDICT line, append one fenced block with the exact lowercase info string `findings`. Put a JSON array inside it. Use `[]` when there are no findings. Do not add prose inside the array. The final closed `findings` block wins if more than one is present. Other code fences, including examples inside a larger fence, are ignored. An unclosed fence is not a block. The block is required even when the reviewer also fills a structured findings list (Codex `review` mode): repeat every finding in it.
 
 Every array item must be an object with all five fields below. Field names and enum values are case-sensitive. Extra fields are ignored and are not written to the facts log.
 

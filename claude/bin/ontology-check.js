@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -251,8 +252,16 @@ function check(o, opts) {
     const repoClaude = path.join(opts.repo, 'claude');
     if (!fs.statSync(repoClaude).isDirectory()) throw new Error(`not a directory: ${repoClaude}`);
     const files = ['CLAUDE.md', 'settings.json', 'statusline-ultrathink.js'];
-    // Intent: walk only mirrored source directories, excluding every tests subtree.
-    // Status: complete. Next: none. Blockers: none. Confidence: missing/differing twin tests.
+    // Intent: check scoped live bytes against pre-redaction hashes, excluding every tests subtree.
+    // Fall back to repo bytes when the sync manifest is missing, unreadable or invalid.
+    // Status: complete. Next: none. Blockers: none. Confidence: manifest and fallback tests.
+    let hashes;
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(opts.stateDir, 'sync-manifest.json'), 'utf8'));
+      if (manifest?.version === 1 && manifest.files && typeof manifest.files === 'object' && !Array.isArray(manifest.files)) {
+        hashes = manifest.files;
+      }
+    } catch { /* Use the byte comparison below. */ }
     const walk = relative => {
       for (const entry of entries(path.join(repoClaude, relative))) {
         const next = path.join(relative, entry.name);
@@ -264,7 +273,13 @@ function check(o, opts) {
     for (const relative of files) guard('DRIFT', () => {
       const twin = path.join(opts.claudeDir, relative);
       if (!fs.existsSync(twin)) add('DRIFT', `missing live twin: ${twin}`);
-      else if (!fs.readFileSync(path.join(repoClaude, relative)).equals(fs.readFileSync(twin))) add('DRIFT', `bytes differ: ${relative}`);
+      else if (hashes) {
+        const manifestKey = 'claude\\' + relative.replaceAll('/', '\\');
+        if (!Object.hasOwn(hashes, manifestKey)) add('DRIFT', `not synced yet: ${relative}`);
+        else if (crypto.createHash('sha256').update(fs.readFileSync(twin)).digest('hex') !== hashes[manifestKey]) {
+          add('DRIFT', `changed since last sync: ${relative}`);
+        }
+      } else if (!fs.readFileSync(path.join(repoClaude, relative)).equals(fs.readFileSync(twin))) add('DRIFT', `bytes differ: ${relative}`);
     });
   });
 

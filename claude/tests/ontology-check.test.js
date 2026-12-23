@@ -1,6 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -112,6 +113,47 @@ test('DRIFT compares scoped bytes, reports missing twins, excludes tests', t => 
   assert.deepEqual(JSON.parse(r.stdout).findings.map(x => x.check), ['DRIFT']);
   f.write(path.join(f.claude, 'bin/new.js'), 'different bytes');
   assert.equal(f.run('--repo', repo).status, 1);
+});
+
+function driftFixture(t) {
+  const f = fixture(t), repo = path.join(f.root, 'repo'), relative = path.join('docs', 'guide.md');
+  const live = path.join(f.claude, relative), manifest = path.join(f.state, 'sync-manifest.json');
+  f.write(live, '\uFEFForiginal\r\n');
+  fs.cpSync(f.claude, path.join(repo, 'claude'), { recursive: true });
+  f.write(path.join(repo, 'claude', relative), 'redacted');
+  const files = {};
+  for (const name of ['CLAUDE.md', 'settings.json', 'statusline-ultrathink.js', 'ontology/harness.ontology.json', 'docs/guide.md']) {
+    files['claude\\' + name.replaceAll('/', '\\')] = crypto.createHash('sha256').update(fs.readFileSync(path.join(f.claude, name))).digest('hex');
+  }
+  f.json(manifest, { version: 1, files });
+  const findings = () => JSON.parse(f.run('--repo', repo, '--json').stdout).findings;
+  return { ...f, repo, relative, live, manifest, findings };
+}
+
+test('DRIFT ignores redacted repo bytes when raw live hashes match the manifest', t => {
+  assert.deepEqual(driftFixture(t).findings(), []);
+});
+
+test('DRIFT detects edits since sync even when live bytes now match the repo', t => {
+  const f = driftFixture(t);
+  f.write(f.live, 'redacted');
+  assert.deepEqual(f.findings(), [{ check: 'DRIFT', message: 'changed since last sync: ' + f.relative }]);
+});
+
+test('DRIFT distinguishes missing live twins from files absent from the manifest', t => {
+  const f = driftFixture(t), relative = path.join('bin', 'new.js'), live = path.join(f.claude, relative);
+  f.write(path.join(f.repo, 'claude', relative), 'new');
+  assert.deepEqual(f.findings(), [{ check: 'DRIFT', message: 'missing live twin: ' + live }]);
+  f.write(live, 'new');
+  assert.deepEqual(f.findings(), [{ check: 'DRIFT', message: 'not synced yet: ' + relative }]);
+});
+
+test('DRIFT falls back to byte comparison for corrupt or invalid manifests', t => {
+  const f = driftFixture(t);
+  for (const text of ['{', '{"version":2,"files":{}}', '{"version":1,"files":null}', '{"version":1,"files":[]}']) {
+    f.write(f.manifest, text);
+    assert.deepEqual(f.findings(), [{ check: 'DRIFT', message: 'bytes differ: ' + f.relative }]);
+  }
 });
 
 test('STALE scans all requested locations and exempts only dated/history lines', t => {

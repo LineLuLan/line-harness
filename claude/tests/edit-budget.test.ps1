@@ -20,7 +20,7 @@ function Invoke-EditPayload([string]$Payload, [string]$Arguments = '') {
     return [string]$output.additionalContext
 }
 try {
-    Invoke-EditPayload '{"session_id":"no-edits"}' '-Mode reset' | Out-Null
+    Assert-True ((Invoke-EditPayload '{"session_id":"no-edits"}' '-Mode reset') -match '^\[PROGRESS\] .*set_task') 'reset adds the progress-board reminder'
     Assert-True (-not [IO.Directory]::Exists((Join-Path $temp '.claude/state/edit-delegation'))) 'reset without edits creates no state or directory'
     # Run reset in-process and report loaded assemblies after its script-scope exit.
     $probe = Join-Path $temp 'reset-probe.ps1'
@@ -31,7 +31,7 @@ $loaded = @([AppDomain]::CurrentDomain.GetAssemblies() | Where-Object { $_.GetNa
 [Console]::Out.WriteLine($loaded.Count)
 '@)
     $probeResult = Invoke-TestHook $probe '{"session_id":"no-edits"}' $temp ('-Hook "' + $hook + '"')
-    Assert-True ($probeResult.ExitCode -eq 0 -and $probeResult.Output -eq '0') 'reset does not load JSON serializer assembly'
+    Assert-True ($probeResult.ExitCode -eq 0 -and $probeResult.Output -match '(^|\n)0\s*$') 'reset does not load JSON serializer assembly'
     $msg = Invoke-Edit 'budget' 150
     Assert-True ($msg -notmatch '\[EDIT BUDGET\]' -and $msg -match 'DELEGATION WARNING') '150 is not over budget; original large-edit warning retained'
     $msg = Invoke-Edit 'budget' 1
@@ -82,13 +82,13 @@ $loaded = @([AppDomain]::CurrentDomain.GetAssemblies() | Where-Object { $_.GetNa
     Invoke-EditPayload $payload | Out-Null
     Assert-True ((Invoke-Edit 'multi-pairs' 148) -match '151 lines') 'MultiEdit sums all edit pairs'
     Assert-True ((Invoke-Edit 'packets-lookalike' 151 '.packets-other/a.md') -match '151 lines') 'only the exact .packets folder is exempt'
-    Invoke-EditPayload '{"session_id":"budget","agent_id":"worker"}' '-Mode reset' | Out-Null
+    Assert-True ((Invoke-EditPayload '{"session_id":"budget","agent_id":"worker"}' '-Mode reset') -eq '') 'subagent reset prints no progress reminder'
     Assert-True ((Invoke-Edit 'budget' 0) -match '301 lines') 'subagent reset cannot reset supervisor budget'
     Assert-True ((Invoke-EditPayload '{"tool_name":"Edit"}') -eq '') 'missing session is ignored'
     $combinedState = Join-Path $temp '.claude/state/edit-delegation/prior-combined.json'
     [IO.File]::WriteAllText($combinedState, '{"files":["old-a","old-b"],"addedLines":150}')
     $probeResult = Invoke-TestHook $probe '{"session_id":"prior-combined"}' $temp ('-Hook "' + $hook + '"')
-    Assert-True ($probeResult.ExitCode -eq 0 -and $probeResult.Output -eq '0') 'reset preserves prior combined budget without loading serializer'
+    Assert-True ($probeResult.ExitCode -eq 0 -and $probeResult.Output -match '(^|\n)0\s*$') 'reset preserves prior combined budget without loading serializer'
     $msg = Invoke-Edit 'prior-combined' 1
     Assert-True ($msg -match '151 lines' -and $msg -notmatch 'distinct file 3') 'prior combined state keeps total and starts fresh prompt list'
     $budgetPath = Join-Path $temp '.claude/state/edit-delegation/prior-combined.budget'

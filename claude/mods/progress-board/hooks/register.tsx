@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register, SessionLoadResult, StateDollar } from 'claude-code'
 import type { Checklist, Folds, Item, Run, Usage, Waiting } from '../types'
 import { newest, parseRun, recentFolders, runRow } from './runs'
 
@@ -27,6 +27,7 @@ const isOpen = atom({ plugin: 'progress-board', key: 'isOpen' } as const, false,
 const icons = { pending: '☐', in_progress: '▣', done: '☑', blocked: '☒' }
 const limit = 200
 const maxItems = 30
+const LABEL_DELAY_MS = 1500
 const short = { type: 'string', maxLength: limit }
 const schema = {
   type: 'object', required: ['action'], additionalProperties: false,
@@ -287,7 +288,81 @@ function layout(plan: Checklist | null, task: Checklist | null, waits: Waiting[]
   return height(compact) <= room ? compact : draw('fold')
 }
 
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function checklist(value: unknown): value is Checklist | null {
+  return value === null || (record(value) && typeof value.title === 'string' && Array.isArray(value.items) &&
+    value.items.every(item => record(item) && typeof item.id === 'string' && validText(item.text) &&
+      validStatus(item.status) && (item.note === undefined || validText(item.note))))
+}
+
+async function snapshot($: StateDollar) {
+  const [roadmap, current, waits, sequence, folds] = await Promise.all([
+    read($, plan), read($, task), read($, waiting), read($, waitSequence), read($, folded),
+  ])
+  return { plan: roadmap, task: current, waiting: waits, waitSequence: sequence, folded: folds }
+}
+
+const boardPrefix = 'board:'
+async function persist($: EngineInterface) {
+  try {
+    const [id, savedAt, board] = await Promise.all([$.session.id(), $.clock.now(), snapshot($)])
+    await $.store.set(boardPrefix + id, { savedAt, ...board })
+  } catch {
+    // A busy or full store must not fail the action. The next change saves a full snapshot.
+  }
+}
+
+type BoardReader = StateDollar & { store: { get(key: string): Promise<unknown> } }
+
+async function restore($: BoardReader, id: string, emptyOnly: boolean) {
+  const saved = await $.store.get(boardPrefix + id)
+  if (!record(saved)) return
+  const live = emptyOnly ? await snapshot($) : undefined
+  const { plan: roadmap, task: current, waiting: waits, waitSequence: sequence, folded: folds } = saved
+  if (!live?.plan && checklist(roadmap)) await update($, plan, () => roadmap)
+  if (!live?.task && checklist(current)) await update($, task, () => current)
+  if (!live?.waiting.length && Array.isArray(waits) &&
+      waits.every(row => record(row) && typeof row.id === 'string' && validText(row.text)))
+    await update($, waiting, () => waits)
+  if (!live?.waitSequence && typeof sequence === 'number' && Number.isSafeInteger(sequence) && sequence >= 0)
+    await update($, waitSequence, () => sequence)
+  if ((!live || !Object.keys(live.folded).length) && record(folds) &&
+      Object.values(folds).every(value => typeof value === 'boolean'))
+    await update($, folded, () => folds)
+}
+
+export async function restoreLoaded($: BoardReader, result: SessionLoadResult) {
+  if (result.id !== undefined) await restore($, result.id, false)
+  return result
+}
+
+async function prune($: EngineInterface) {
+  const cutoff = await $.clock.now() - 14 * 86_400_000
+  const keys = (await $.store.keys()).filter(key => key.startsWith(boardPrefix))
+  const boards = await Promise.all(keys.map(async key => {
+    const entry = await $.store.get(key)
+    return { key, savedAt: record(entry) && typeof entry.savedAt === 'number' ? entry.savedAt : undefined }
+  }))
+  // Unknown ages rank last for the count cap, but do not prove expiry.
+  boards.sort((a, b) => (b.savedAt ?? -Infinity) - (a.savedAt ?? -Infinity))
+  for (const [index, board] of boards.entries()) {
+    if (index >= 50 || (board.savedAt !== undefined && board.savedAt < cutoff))
+      await $.store.delete(board.key).catch(() => {})
+  }
+}
+
 export const register: Register = on => {
+  // Serialize mutations with their snapshots so an older write cannot land last.
+  let tail = Promise.resolve()
+  function enqueue<T>(apply: () => Promise<T>) {
+    const pending = tail.then(apply)
+    tail = pending.then(() => {}, () => {})
+    return pending
+  }
+
   on('session.start', async ($, e, next) => {
     await $.tool.register({
       name: 'progress', isDeferred: false, inputSchema: schema,
@@ -303,13 +378,17 @@ export const register: Register = on => {
     void $.ui.open(OPEN).then(opened => update($, isOpen, () => opened.isPlaced), () => {})
     // v2 put the line in $.ui.status (drawn above the status line); clear what a reload left there.
     void Promise.resolve().then(() => $.ui.status(undefined)).catch(() => {})
+    await enqueue(async () => {
+      await restore($, await $.session.id(), true)
+      await prune($)
+    }).catch(() => {}) // An unavailable store must not prevent startup or the worker scan.
 
     // Keep scans serial and retry incomplete files each tick. Only a root
     // failure retains the previous snapshot. Mock-clock coverage includes
     // overlap and recovery. Live visibility still depends on the writer
     // including the session id in specFile. Check that first for missing runs.
     let scanning = false
-    $.clock.every(20_000, async () => {
+    $.clock.every(5_000, async () => {
       if (scanning) return
       scanning = true
       try {
@@ -332,7 +411,10 @@ export const register: Register = on => {
           const activity = exit ? undefined : await $.fs.read(dir + '/activity.txt').catch(() => undefined)
           return runRow(run, exit, activity, now)
         }))
-        await update($, runs, () => rows)
+        const previous = await read($, runs)
+        if (previous.length !== rows.length || rows.some((row, i) =>
+          row.text !== previous[i]?.text || row.finished !== previous[i]?.finished))
+          await update($, runs, () => rows)
       } catch {
         // Home, session or run directory temporarily unavailable.
       } finally {
@@ -340,6 +422,11 @@ export const register: Register = on => {
       }
     })
     return next(e)
+  })
+
+  on('session.load', async ($, e, next) => {
+    const result = await next(e)
+    return enqueue(() => restoreLoaded($, result)).catch(() => result)
   })
 
   on('command.run', { command: 'progress' }, async $ => {
@@ -363,6 +450,7 @@ export const register: Register = on => {
   // Count attempts at entry. Overlapping calls update shared atoms independently,
   // and finishing a call only removes its own label, even after a task reset.
   // A plain counter stands in for a missing tool_use_id: the module has no Node or DOM crypto.
+  // Intent (Line, 2026-12-23): delay running labels by 1500 ms to reduce band jitter.
   let localCall = 0
   on('tool.call', async ($, e, next) => {
     if (e.tool === 'mcp__progress-board__progress') return next(e)
@@ -376,17 +464,22 @@ export const register: Register = on => {
       const previous = Object.hasOwn(bucket, key) ? bucket[key] ?? 0 : 0
       return { ...counts, [group]: { ...bucket, [key]: previous + 1 } }
     })
-    await update($, running, calls => [...calls, { id, label }])
+    let added: Promise<unknown> | undefined
+    const timer = $.clock.after(LABEL_DELAY_MS, () => {
+      added = update($, running, calls => [...calls, { id, label }])
+      return added
+    })
     try {
       return await next(e)
     } finally {
-      await update($, running, calls => calls.filter(call => call.id !== id))
+      timer.cancel()
+      if (added) {
+        await added
+        await update($, running, calls => calls.filter(call => call.id !== id))
+      }
     }
   })
 
-  // Serialize multi-atom changes and their status notifications. Session data
-  // lives in shaped atoms, so replacing the module only resets the queue.
-  let tail = Promise.resolve()
   on('tool.run', { tool: 'mcp__progress-board__progress' }, ($, e) => {
     const apply = async () => {
       const { action, list, id, status, title, items, text, note } = e
@@ -444,11 +537,10 @@ export const register: Register = on => {
         result = 'Cleared ' + (list ?? 'checklists and waits')
       } else return { deny: 'Unknown progress action' }
 
+      await persist($)
       return { result }
     }
-    const pending = tail.then(apply)
-    tail = pending.then(() => {}, () => {})
-    return pending
+    return enqueue(apply)
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -470,7 +562,10 @@ export const register: Register = on => {
         {list.map(card => (
           <Box flexDirection="column" borderStyle="round" borderColor={card.color} paddingX={1}>
             <Button key={card.key} label={card.label} plain
-              onPress={() => update($, folded, folds => ({ ...folds, [card.key]: !folds[card.key] }))}>
+              onPress={() => enqueue(async () => {
+                await update($, folded, folds => ({ ...folds, [card.key]: !folds[card.key] }))
+                await persist($)
+              })}>
               <Text color={card.color} bold>{(card.isFolded ? '▸ ' : '▾ ') + card.label}</Text>
               <Text color={palette.muted}>{'  ' + card.count}</Text>
             </Button>
@@ -499,16 +594,16 @@ export const register: Register = on => {
       read($, plan), read($, task), read($, waiting), read($, running), read($, isOpen),
     ])
     const list = taskList ?? planList
-    if (!list && !waits.length) return next(e)
     const shown = (await $.ui.panes()).some(pane => pane.id === PANE && pane.isShown)
     const { Box, Text, Button } = $.ui.resolve(e)
     const active = list?.items.find(item => item.status === 'in_progress')
+    const label = active && singleLine(active.text)
     const latest = calls.at(-1)
     return (
       <Box gap="sm">
         {list && <Text color={palette.kafka} bold>{icons.in_progress + ' ' + fraction(list)}</Text>}
         {list && <Text>{bar(list, 10, false).map(part => <Text color={part.color}>{part.text}</Text>)}</Text>}
-        {active && <Box flexShrink={1}><Text wrap="truncate-end">{singleLine(active.text)}</Text></Box>}
+        {label && <Box flexShrink={1}><Text wrap="truncate-end">{label}</Text></Box>}
         {latest && <Text color={palette.muted}>{'⚙ ' + latest.label}</Text>}
         {waits.length > 0 && <Text color={palette.mars}>{'⏳ ' + waits.length + ' awaiting Line'}</Text>}
         <Button key="toggle" label={shown ? 'Hide board' : 'Show board'} onPress={async () => {

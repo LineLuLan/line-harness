@@ -23,6 +23,8 @@ Full detail (dispatcher flags, model-routing rationale, review-gate mechanics, t
 
 Before each packet run `bin/packet-pitfalls.ps1 -Tier <tier> -Type <type> -Dir <repo root>` and paste its block into the packet; add `TYPE:` to the header.
 
+For a repo listed in `~/.claude/ontology/repos.config.json` (now: twohearts-delivery-backend), also run `node ~/.claude/bin/repo-facts.js --repo <name> --paths <FILES>` and paste its block under CONTEXT (module rules, tables, guards; snapshot of `origin/staging`, refreshed by an async SessionStart hook). Trial from 2026-12-23: measure FILES recall for 2 weeks, drop the module map if the gain is under 10 points.
+
 <!-- Intent: document the resume cap. Status: enforced. Next: install. Blockers: none. Confidence: fixture tests. -->
 Exit 76 from `codex-do.ps1` means the resume session already used more than 50M tokens; start a fresh session and report to Line.
 

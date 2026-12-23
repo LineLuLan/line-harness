@@ -1,7 +1,7 @@
 # Intent: remind the supervisor to delegate only when an inline edit is large (2026-11-12, Line).
 #   -Mode check   PreToolUse Edit|Write|MultiEdit: non-blocking additionalContext when one edit adds
 #                 more than 50 non-blank lines, or when this is the 3rd+ distinct file edited since the last prompt.
-#   -Mode reset   UserPromptSubmit: clears distinct files, keeps the session line budget. Silent.
+#   -Mode reset   UserPromptSubmit: clears distinct files, keeps the session line budget. Prints one [PROGRESS] line (main session only).
 #   -Mode session SessionStart: prints one delegation line and prunes state files older than 24 h.
 # Exempt: ~/.claude/projects/*/memory, any .handoff or .packets folder, Claude scratchpads, subagents (agent_id).
 # State: <session_id>.json holds per-prompt paths; <session_id>.budget holds the session total.
@@ -35,6 +35,9 @@ try {
     if ($Mode -eq 'reset') {
         # Hook session ids are plain UUIDs. Escaped field names in prompt text cannot match.
         if ([regex]::IsMatch($raw, '"agent_id"\s*:\s*"(?:\\.|[^"\\])+"')) { exit 0 }
+        # Intent (Line, 2026-12-23): the progress-board mod's prompt.compose reminder is skipped
+        # (cc-plugin-sec-default settles that event first), so the board rule rides on this per-prompt hook.
+        [Console]::Out.WriteLine('{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"[PROGRESS] Work with 3+ steps: call mcp__progress-board__progress set_task as your FIRST tool call, then update each step; wait_add when you ask Line. Short English text."}}')
         $match = [regex]::Match($raw, '"session_id"\s*:\s*"([^"\\]+)"')
         if (-not $match.Success) { exit 0 }
         $stem = [IO.Path]::Combine($stateDir, [regex]::Replace($match.Groups[1].Value, '[^A-Za-z0-9_.-]', '_'))

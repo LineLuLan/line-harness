@@ -1212,6 +1212,11 @@
         "script": "session-registry.ps1"
       },
       {
+        "event": "SessionStart",
+        "matcher": "startup",
+        "script": "repo-ontology.js"
+      },
+      {
         "event": "PreToolUse",
         "matcher": "mcp__plane__.*",
         "script": "plane-write-guard.ps1",

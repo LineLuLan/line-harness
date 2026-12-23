@@ -839,7 +839,7 @@ function Invoke-Main {
     # that ends before any answer (sandbox, probe, timeout) is not logged as "answered without CRITERIA".
   }
   if ([string]::IsNullOrWhiteSpace($criteria)) { $criteria = "review for correctness against the change's evident intent" }
-  $template = 'You are an independent reviewer in a fresh session. You see only this diff and the criteria below. Report ONLY gaps that affect correctness or the stated criteria; style is optional and must be labeled P3. For each finding give severity P0 (blocks ship: wrong result, data loss, security), P1 (must fix before merge), P2 (should fix), or P3 (nit), file:line, and a one-line reason. Before the VERDICT line, write a block that starts with the line `CRITERIA:` followed by one line per SUCCESS CRITERIA item, using its top-level number as the id (sub-items are not separate ids): `C1: PASS|FAIL|UNKNOWN - <one line reason>`. Use UNKNOWN when the diff does not let you decide. End with exactly one line: `VERDICT: PASS` or `VERDICT: FAIL`. FAIL when at least one P0 or P1 finding exists.'
+  $template = 'You are an independent reviewer in a fresh session. You see only this diff and the criteria below. Report ONLY gaps that affect correctness or the stated criteria; style is optional and must be labeled P3. For each finding give severity P0 (blocks ship: wrong result, data loss, security), P1 (must fix before merge), P2 (should fix), or P3 (nit), file:line, and a one-line reason. Before the VERDICT line, write a block that starts with the line `CRITERIA:` followed by one line per SUCCESS CRITERIA item, using its top-level number as the id (sub-items are not separate ids): `C1: PASS|FAIL|UNKNOWN - <one line reason>`. Use UNKNOWN when the diff does not let you decide. Then write exactly one line: `VERDICT: PASS` or `VERDICT: FAIL`. FAIL when at least one P0 or P1 finding exists.'
   if ($SpecFile) {
     $packet = Get-PacketSections -Text $spec
     $safetyFact = ($packet.Sections['SAFETY FACT'] -join "`n").Trim()
@@ -847,7 +847,9 @@ function Invoke-Main {
       $template += ' The packet''s SAFETY FACT is: ' + $safetyFact + '. First check that the diff contains a test or script that runs the real code and would fail if this fact were false; if there is none, report a P1 finding with category unverified-claim.'
     }
   }
-  $template += ' After the VERDICT line, append one fenced block ```findings containing a JSON array of {severity, category, title, location, criterion}; use [] when there are no findings. Categories: ' + ((Get-ReviewDefectCategories) -join ', ') + '.'
+  # Intent: codex review mode keeps its own findings list and dropped this block in 87 of ~116 reviews (2026-12-23); the
+  # old "End with exactly one line: VERDICT" also contradicted "after the VERDICT line". Confidence: selftest; live rate re-check.
+  $template += ' After the VERDICT line, append one fenced block ```findings containing a JSON array of {severity, category, title, location, criterion}; use [] when there are no findings. This block is required in your final answer text even when you also list findings in a structured review output: repeat every finding in it. Categories: ' + ((Get-ReviewDefectCategories) -join ', ') + '.'
   # Intent: retain binding criteria plus amendments that revise them in the full packet.
   # Status: both packet and diff share a collision-safe fence. Next: install. Blockers: none.
   # Confidence: captured stdin includes amendments and a packet containing seven backticks.

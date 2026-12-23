@@ -1,7 +1,7 @@
-import type { On } from 'claude-code'
+import type { On, StateDollar } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
-import { wrapIndent } from './register'
+import { restoreLoaded, wrapIndent } from './register'
 import { recentFolders, parseRun, newest, runRow } from './runs'
 
 const tool = 'mcp__progress-board__progress'
@@ -83,11 +83,65 @@ async function lines(ui: { drawn: () => Promise<unknown> }) {
 }
 const bar = (fill: number, percent: number) => '█'.repeat(fill) + '░'.repeat(30 - fill) + ' ' + percent + '%'
 
-function band($: Engine) {
+const prompt = { text: '  Fix the login\nbug please  ', wait: false, origin: { kind: 'composer' } } as const
+const turn = { turnId: 'main', text: prompt.text }
+const answer = { turnId: turn.turnId, answer: 'OK', durationMs: 30, reason: 'answer', isAborted: false } as const
+const shaped = (value: unknown) => ({ shape: 'pb-1', value })
+
+function events(on: On) {
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+}
+
+test('prompt.submit, turn.start and turn.complete leave the board empty', async ($, on) => {
+  const { writes, status } = board($, on)
+  host(on, {})
+  const data = storage(on)
+  events(on)
+  on('ui.panes', () => ({ value: [] }))
+  const panel = await pane($, 40)
+  const strip = await band($)
+  const empty = async () => {
+    expect(writes).toEqual([])
+    expect(data.size).toBe(0)
+    expect(await lines(panel)).toEqual(['No checklist yet.', 'Tasks with 3+ steps show up here.'])
+    expect(await lines(strip)).toEqual(['Show board'])
+    expect(await status()).toBeUndefined()
+  }
+  expect(await $.prompt.submit(prompt)).toEqual({ text: prompt.text })
+  await empty()
+  expect(await $.turn.start(turn)).toEqual({ turnId: turn.turnId })
+  await empty()
+  expect(await $.turn.complete(answer)).toEqual({ text: answer.answer })
+  await empty()
+  await strip.unmount()
+  await panel.unmount()
+})
+
+test('prompt and turn events preserve finished checklists, waits and usage', async ($, on) => {
+  const { call, writes, step, status, values } = board($, on)
+  mock.clock(on)
+  events(on)
+  on('tool.call', () => ({ result: 'ok' }))
+  await call(plan)
+  await call({ ...task, items: ['verify'] })
+  await step('t1', 'done')
+  await call(wait)
+  await $.tool.call(readFile)
+  const before = writes.length
+  await $.prompt.submit(prompt)
+  await $.turn.complete(answer)
+  expect(writes.slice(before)).toEqual([])
+  expect(values.usage).toEqual(shaped({ tools: { Read: 1 }, skills: {} }))
+  expect(await status()).toBe('☑ task 1/1 · ⏳ 1 awaiting Line')
+})
+
+function band($: Engine, hasSurvey = false) {
   return $.ui.mount({
     plugin: 'progress-board', component: 'AbovePrompt', surface: 'terminal',
     viewport: { columns: 120, rows: 24 },
-    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 5, columns: 115,
+    props: { hasSurvey, isCollapsed: false, isWorking: false, maxRows: 5, columns: 115,
       scroll: { offset: 0, bodyRows: 5 } } as never,
   })
 }
@@ -245,7 +299,53 @@ test('a click on a card header folds that card and a second click opens it', asy
   await ui.unmount()
 })
 
-test('band: hidden without a checklist, one line with a button that opens or hides the pane', async ($, on) => {
+test('band shows a button on an empty board', async ($, on) => {
+  on('ui.panes', () => ({ value: [] }))
+  const ui = await band($)
+  expect(await lines(ui)).toEqual(['Show board'])
+  await ui.unmount()
+})
+
+test('band yields to a survey even with a checklist', async ($, on) => {
+  const { call } = board($, on)
+  await call(task)
+  const ui = await band($, true)
+  expect(await lines(ui)).toEqual([])
+  await ui.unmount()
+})
+
+test('band labels only the active step of the current checklist', async ($, on) => {
+  const { call, step } = board($, on)
+  events(on)
+  on('ui.panes', () => ({ value: [] }))
+  const ui = await band($)
+  await $.prompt.submit(prompt)
+  expect(await lines(ui)).toEqual(['Show board'])
+  await call(plan)
+  await call({ action: 'update', list: 'plan', id: 'p1', status: 'in_progress' })
+  expect(await lines(ui)).toEqual(['▣ 0/5', '░░░░░░░░░░', 'one', 'Show board'])
+  expect((await ui.find({ type: 'Text', text: /one/ }))?.props.wrap).toBe('truncate-end')
+  await call(task)
+  expect(await lines(ui)).toEqual(['▣ 0/4', '░░░░░░░░░░', 'Show board'])
+  await step('t1', 'in_progress')
+  expect(await lines(ui)).toEqual(['▣ 0/4', '░░░░░░░░░░', 'read code', 'Show board'])
+  await step('t1', 'done')
+  await $.turn.complete(answer)
+  expect(await lines(ui)).toEqual(['▣ 1/4', '███░░░░░░░', 'Show board'])
+  await ui.unmount()
+})
+
+test('footer follows the plan, task and active task step', async ($, on) => {
+  const { call, step, status } = board($, on)
+  await call(plan)
+  expect(await status()).toBe('☑ plan 0/5')
+  await call(task)
+  expect(await status()).toBe('☑ task 0/4')
+  await step('t1', 'in_progress')
+  expect(await status()).toBe('☑ task 0/4 · read code')
+})
+
+test('band: one line with a button that opens or hides the pane', async ($, on) => {
   const { call, step } = board($, on)
   let shown = false
   const opened: string[] = []
@@ -260,7 +360,7 @@ test('band: hidden without a checklist, one line with a button that opens or hid
     return { value: undefined }
   })
   const ui = await band($)
-  expect(await lines(ui)).toEqual([])
+  expect(await lines(ui)).toEqual(['Show board'])
   await call(task)
   await step('t1', 'done')
   await step('t2', 'in_progress')
@@ -416,6 +516,7 @@ function signal() {
 
 test('parallel Bash calls count twice and the band follows the newest outstanding call', async ($, on) => {
   const { call, step } = board($, on)
+  const clock = mock.clock(on)
   on('ui.panes', () => ({ value: [] }))
   const both = signal(), release = signal(), started = signal(), finish = signal()
   let calls = 0
@@ -435,6 +536,9 @@ test('parallel Bash calls count twice and the band follows the newest outstandin
   const ui = await band($)
   const pending = Promise.all([$.tool.call(bash), $.tool.call(bash)])
   await both.ready
+  await clock.advance(1499)
+  expect((await lines(ui)).join('')).not.toContain('⚙')
+  await clock.advance(1)
   expect((await lines(ui)).slice(2, 5)).toEqual(['read code', '⚙ Bash', '⏳ 1 awaiting Line'])
   expect((await ui.find({ type: 'Text', text: /⚙ Bash/ }))?.props.color).toBe('#B4AFC4')
   const card = await pane($, 40)
@@ -442,6 +546,7 @@ test('parallel Bash calls count twice and the band follows the newest outstandin
   await card.unmount()
   const latest = $.tool.call(skill)
   await started.ready
+  await clock.advance(1500)
   expect(await lines(ui)).toContain('⚙ Skill cx-verify')
   finish.send()
   await latest
@@ -454,6 +559,7 @@ test('parallel Bash calls count twice and the band follows the newest outstandin
 
 test('a call that finishes after a task reset leaves the new count and running label intact', async ($, on) => {
   const { call, values } = board($, on)
+  const clock = mock.clock(on)
   const old = signal(), current = signal(), endOld = signal(), endCurrent = signal()
   on('ui.panes', () => ({ value: [] }))
   on('tool.call', async (_, e) => {
@@ -469,10 +575,12 @@ test('a call that finishes after a task reset leaves the new count and running l
   const ui = await band($)
   const first = $.tool.call(bash)
   await old.ready
-  expect(await lines(ui)).toEqual([])
+  await clock.advance(1500)
+  expect(await lines(ui)).toEqual(['⚙ Bash', 'Show board'])
   await call(task)
   const second = $.tool.call(readFile)
   await current.ready
+  await clock.advance(1500)
   endOld.send()
   await first
   expect(await lines(ui)).toContain('⚙ Read')
@@ -483,31 +591,108 @@ test('a call that finishes after a task reset leaves the new count and running l
   await ui.unmount()
 })
 
+test('a fast Read overlapping a slow Bash never writes a running label', async ($, on) => {
+  const { call, writes, values } = board($, on)
+  const clock = mock.clock(on)
+  const started = signal(), finish = signal()
+  on('ui.panes', () => ({ value: [] }))
+  on('tool.call', async (_, e) => {
+    if (e.tool === 'Read') await clock.sleep(40)
+    else {
+      started.send()
+      await finish.ready
+    }
+    return { result: 'ok' }
+  })
+  await call(task)
+  const ui = await band($)
+  const slow = $.tool.call(bash)
+  await started.ready
+  const fast = $.tool.call(readFile)
+  await clock.settle()
+  expect(values.usage).toEqual({ shape: 'pb-1', value: { tools: { Bash: 1, Read: 1 }, skills: {} } })
+  expect(writes.filter(key => key === 'running')).toEqual([])
+  await clock.advance(40)
+  expect(await fast).toEqual({ result: 'ok' })
+  expect(writes.filter(key => key === 'running')).toEqual([])
+  await clock.advance(1459)
+  expect((await lines(ui)).join('')).not.toContain('⚙')
+  await clock.advance(1)
+  expect(await lines(ui)).toContain('⚙ Bash')
+  expect(writes.filter(key => key === 'running')).toEqual(['running'])
+  finish.send()
+  await slow
+  expect(values.running).toEqual({ shape: 'pb-1', value: [] })
+  expect(writes.filter(key => key === 'running')).toEqual(['running', 'running'])
+  await ui.unmount()
+})
+
+test('finishing during the delayed label write still removes the entry', async ($, on) => {
+  const clock = mock.clock(on)
+  const started = signal(), finish = signal(), writing = signal(), saved = signal()
+  const writes: unknown[] = []
+  on('tool.call', async () => {
+    started.send()
+    await finish.ready
+    return { result: 'ok' }
+  })
+  on('state.set', async (_, e, next) => {
+    if (e.plugin === 'progress-board' && e.key === 'running') {
+      writes.push(e.value)
+      if (writes.length === 1) {
+        writing.send()
+        await saved.ready
+      }
+    }
+    return next(e)
+  })
+  const pending = $.tool.call(bash)
+  await started.ready
+  await clock.advance(1500)
+  await writing.ready
+  finish.send()
+  await clock.settle()
+  expect(writes).toHaveLength(1)
+  saved.send()
+  expect(await pending).toEqual({ result: 'ok' })
+  expect(writes).toHaveLength(2)
+  expect(writes[1]).toEqual({ shape: 'pb-1', value: [] })
+})
+
 test('an error result passes through with its metadata and counts once', async ($, on) => {
-  const { call, values } = board($, on)
+  const { call, values, writes } = board($, on)
+  const clock = mock.clock(on)
   const failed = { isError: true, result: 'failed', text: 'exit 1', ref: 7 } as const
   on('tool.call', () => failed)
   await call(task)
   expect(await $.tool.call(bash)).toEqual(failed)
   expect(values.usage).toEqual({ shape: 'pb-1', value: { tools: { Bash: 1 }, skills: {} } })
-  expect(values.running).toEqual({ shape: 'pb-1', value: [] })
+  await clock.advance(1500)
+  expect(values.running ?? { shape: 'pb-1', value: [] }).toEqual({ shape: 'pb-1', value: [] })
+  expect(writes.filter(key => key === 'running')).toEqual([])
 })
 
-test('denial passes through, counts and clears the running entry', async ($, on) => {
-  const { call, values } = board($, on)
+test('denial passes through, counts and cancels the pending running label', async ($, on) => {
+  const { call, values, writes } = board($, on)
+  const clock = mock.clock(on)
   on('tool.call', () => ({ deny: 'blocked' }))
   await call(task)
   expect(await $.tool.call(bash)).toEqual({ deny: 'blocked' })
-  expect(values.running).toEqual({ shape: 'pb-1', value: [] })
+  await clock.advance(1500)
+  expect(values.running ?? { shape: 'pb-1', value: [] }).toEqual({ shape: 'pb-1', value: [] })
+  expect(writes.filter(key => key === 'running')).toEqual([])
   expect(values.usage).toEqual({ shape: 'pb-1', value: { tools: { Bash: 1 }, skills: {} } })
 })
 
-test('throwing engine clears running and keeps the count', async ($, on) => {
-  const { call, values } = board($, on)
+test('throwing engine cancels the pending running label and keeps the count', async ($, on) => {
+  const { call, values, writes } = board($, on)
+  const clock = mock.clock(on)
   on('tool.call', () => { throw new Error('engine failed') })
   await call(task)
   await $.tool.call(bash).catch(() => undefined)
-  expect(values.running).toEqual({ shape: 'pb-1', value: [] })
+  await clock.advance(1500)
+  expect(values.running ?? { shape: 'pb-1', value: [] }).toEqual({ shape: 'pb-1', value: [] })
+  expect(writes.filter(key => key === 'running')).toEqual([])
   expect(values.usage).toEqual({ shape: 'pb-1', value: { tools: { Bash: 1 }, skills: {} } })
 })
 
@@ -581,7 +766,7 @@ test('claudeSession in run.json matches even when the spec path has no session i
   expect(parseRun(run(''), '')).toBeUndefined()
 })
 
-function host(on: On, env: Record<string, string>) {
+function host(on: On, env: Record<string, string>, session = () => 'mine') {
   const clock = mock.clock(on, { now })
   mock.env(on, env)
   const opened: string[] = []
@@ -596,13 +781,256 @@ function host(on: On, env: Record<string, string>) {
     opened.push(e.id)
     return { value: { isPlaced: true } }
   })
-  on('session.id', () => ({ value: 'mine' }))
+  on('session.id', () => ({ value: session() }))
   return { clock, opened, specs }
 }
 
 const start = { cwd: '/', surface: 'terminal', isInteractive: true } as const
 
-test('startup registers progress, scans the session every 20s and recovers after a failed read', async ($, on) => {
+const savedPlan = {
+  title: plan.title,
+  items: plan.items.map((text, i) => ({ id: 'p' + (i + 1), text, status: i < 2 ? 'done' : 'pending' })),
+}
+const saved = {
+  savedAt: now, plan: savedPlan, task: { title: 'Check', items: [{ id: 't1', text: 'Ship', status: 'done' }] },
+  waiting: [{ id: 'w3', text: 'Approve' }], waitSequence: 3, folded: { task: true },
+}
+
+function storage(on: On, entries: Record<string, unknown> = {}, busy = () => false) {
+  const data = new Map(Object.entries(entries))
+  on('store.keys', () => ({ value: [...data.keys()] }))
+  on('store.get', (_, e) => ({ value: data.get(e.key) }))
+  on('store.set', (_, e) => {
+    if (busy()) return { deny: 'lock busy' }
+    data.set(e.key, e.value)
+    return { value: undefined }
+  })
+  on('store.delete', (_, e) => {
+    data.delete(e.key)
+    return { value: undefined }
+  })
+  return data
+}
+
+test('set_plan saves only the board fields under the current session id', async ($, on) => {
+  const { call } = board($, on)
+  host(on, {})
+  const data = storage(on)
+  await call(plan)
+  expect(data.get('board:mine')).toEqual({
+    savedAt: now, plan: { title: plan.title, items: savedPlan.items.map(item => ({ ...item, status: 'pending' })) },
+    task: null, waiting: [], waitSequence: 0, folded: {},
+  })
+})
+
+test('a busy store leaves the tool answer intact and the next change saves everything', async ($, on) => {
+  const { call } = board($, on)
+  host(on, {})
+  let attempts = 0
+  const data = storage(on, {}, () => ++attempts === 1)
+  expect((await call(plan)).result).toBe('plan "Release": 0/5 done')
+  expect(data.size).toBe(0)
+  await call(wait)
+  expect(attempts).toBe(2)
+  expect(data.get('board:mine')).toMatchObject({ plan: { title: plan.title }, waitSequence: 1 })
+})
+
+test('fold, wait removal and clear each refresh the snapshot', async ($, on) => {
+  const { call } = board($, on)
+  host(on, {})
+  const data = storage(on)
+  const current = () => data.get('board:mine')
+  await call(task)
+  await call(wait)
+  expect(current()).toMatchObject({ waiting: [{ id: 'w1', text: wait.text }] })
+  const ui = await pane($, 40)
+  await ui.press({ key: 'task' })
+  expect(current()).toMatchObject({ folded: { task: true } })
+  await call({ action: 'wait_done', id: 'w1' })
+  expect(current()).toMatchObject({ waiting: [], waitSequence: 1 })
+  await call({ action: 'clear' })
+  expect(current()).toMatchObject({ task: null, waitSequence: 1 })
+  await ui.unmount()
+})
+
+test('a held store write finishes before the next board snapshot', async ($, on) => {
+  const { call } = board($, on)
+  const { clock } = host(on, {})
+  const started = signal(), release = signal()
+  const snapshots: unknown[] = []
+  on('store.set', async (_, e) => {
+    snapshots.push(e.value)
+    if (snapshots.length === 1) {
+      started.send()
+      await release.ready
+    }
+    return { value: undefined }
+  })
+  const first = call(plan)
+  await Promise.race([started.ready, first])
+  const second = call(task)
+  await clock.settle()
+  const overlap = snapshots.length
+  release.send()
+  await Promise.all([first, second])
+  expect(overlap).toBe(1)
+  expect(snapshots).toHaveLength(2)
+  expect(snapshots[0]).toMatchObject({ plan: { title: plan.title }, task: null })
+  expect(snapshots[1]).toMatchObject({ plan: { title: plan.title }, task: { title: task.title } })
+})
+
+test('session.start restores the 2/5 roadmap and all empty board fields', async ($, on) => {
+  const { call, values } = board($, on)
+  host(on, {})
+  mock.store(on, { 'board:mine': saved })
+  await $.session.start(start)
+  for (const key of ['plan', 'task', 'waiting', 'waitSequence', 'folded'] as const)
+    expect(values[key]).toEqual(shaped(saved[key]))
+  const ui = await pane($, 40, 40)
+  expect((await lines(ui)).slice(0, 2)).toEqual(['▾ ROADMAP  2/5', 'Release'])
+  expect(await lines(ui)).toContain('▸ NOW  1/1')
+  expect((await call(wait)).result).toBe('Waiting: w4')
+  await ui.unmount()
+})
+
+test('session.start ignores a legacy ask and restores the checklists and folds', async ($, on) => {
+  const { call, values } = board($, on)
+  host(on, {})
+  const folded = { ask: true, task: true }
+  const data = storage(on, { 'board:mine': { ...saved, folded, ask: { text: 'Release it', state: 'working' } } })
+  await $.session.start(start)
+  expect(values.plan).toEqual(shaped(saved.plan))
+  expect(values.task).toEqual(shaped(saved.task))
+  expect(values.folded).toEqual(shaped(folded))
+  expect(values.ask).toBeUndefined()
+  const ui = await pane($, 40, 40)
+  const rows = await lines(ui)
+  expect(rows).toContain('▾ ROADMAP  2/5')
+  expect(rows).toContain('▸ NOW  1/1')
+  expect(rows.join('')).not.toContain('ASK')
+  expect(rows.join('')).not.toContain('Release it')
+  await call(wait)
+  expect(data.get('board:mine')).not.toHaveProperty('ask')
+  await ui.unmount()
+})
+
+test('session.start keeps a live plan while filling other empty atoms', async ($, on) => {
+  const { call, values } = board($, on)
+  host(on, {})
+  const data = storage(on)
+  await call({ ...plan, title: 'Live' })
+  data.set('board:mine', saved)
+  await $.session.start(start)
+  expect(values.plan).toMatchObject({ value: { title: 'Live' } })
+  expect(values.task).toEqual(shaped(saved.task))
+})
+
+test('session.start ignores another session’s board', async ($, on) => {
+  const { status, values } = board($, on)
+  host(on, {})
+  mock.store(on, { 'board:other': saved })
+  await $.session.start(start)
+  expect(await status()).toBeUndefined()
+  expect(values.plan).toBeUndefined()
+})
+
+test('writes follow the current session id after a switch', async ($, on) => {
+  const { call } = board($, on)
+  let session = 'mine'
+  host(on, {}, () => session)
+  const data = storage(on)
+  await call(task)
+  session = 'loaded'
+  await call(wait)
+  expect(data.get('board:mine')).toMatchObject({ task: { title: task.title }, waitSequence: 0 })
+  expect(data.get('board:loaded')).toMatchObject({ waitSequence: 1 })
+})
+
+// Only core can answer session.load with an id. Supply its result and atom
+// storage directly to the post-next handler. A veto can use the full chain.
+function loadEngine() {
+  const values: Record<string, unknown> = { task: shaped(saved.task) }
+  const engine = {
+    store: { get: async (key: string) => key === 'board:loaded' ? { ...saved, task: null } : undefined },
+    state: {
+      get: async ({ key }: { key: string }) => ({ value: values[key], version: 1 }),
+      set: async ({ key }: { key: string }, value: unknown) => {
+        values[key] = value
+        return { isSet: true, version: 2 }
+      },
+    } as StateDollar['state'],
+  }
+  return { engine, values }
+}
+
+test('session.load replaces live atoms using the returned id', async () => {
+  const { engine, values } = loadEngine()
+  expect(await restoreLoaded(engine, { id: 'loaded' })).toEqual({ id: 'loaded' })
+  expect(values.task).toEqual(shaped(null))
+  expect(values.plan).toEqual(shaped(saved.plan))
+  expect(values.folded).toEqual(shaped(saved.folded))
+})
+
+test('session.load keeps live atoms on a missing entry', async () => {
+  const { engine, values } = loadEngine()
+  expect(await restoreLoaded(engine, { id: 'missing' })).toEqual({ id: 'missing' })
+  expect(values).toEqual({ task: shaped(saved.task) })
+})
+
+test('session.load keeps live atoms on veto', async ($, on) => {
+  const { call, writes, status } = board($, on)
+  host(on, {})
+  mock.store(on, { 'board:other': saved })
+  on('session.load', () => ({ skip: 'veto' }))
+  await call(task)
+  const before = [...writes]
+  expect(await $.session.load({ id: 'other' })).toEqual({ skip: 'veto' })
+  expect(writes).toEqual(before)
+  expect(await status()).toBe('☑ task 0/4')
+})
+
+test('malformed stored fields are ignored individually without losing a valid task', async ($, on) => {
+  const { values, status } = board($, on)
+  host(on, {})
+  mock.store(on, { 'board:mine': {
+    ...saved, plan: { title: 'Bad', items: [null] }, waiting: [{ id: 3, text: false }],
+    waitSequence: '3', folded: { task: 1 },
+  } })
+  await $.session.start(start)
+  for (const key of ['plan', 'waiting', 'waitSequence', 'folded']) expect(values[key]).toBeUndefined()
+  expect(await status()).toBe('☑ task 1/1')
+})
+
+test('a malformed snapshot has no known age and leaves the live board intact', async ($, on) => {
+  const { call, status } = board($, on)
+  host(on, {})
+  const data = storage(on)
+  await call(task)
+  data.set('board:mine', 'invalid')
+  await $.session.start(start)
+  expect(await status()).toBe('☑ task 0/4')
+  expect(data.get('board:mine')).toBe('invalid')
+})
+
+test('pruning removes boards older than 14 days and keeps the boundary and unrelated keys', async ($, on) => {
+  host(on, {})
+  const cutoff = now - 14 * 86_400_000
+  const data = storage(on, {
+    'board:old': { savedAt: cutoff - 1 }, 'board:boundary': { savedAt: cutoff }, 'other:board:old': { savedAt: 0 },
+  })
+  await $.session.start(start)
+  expect([...data.keys()]).toEqual(['board:boundary', 'other:board:old'])
+})
+
+test('pruning keeps the 50 newest boards by timestamp regardless of insertion order', async ($, on) => {
+  host(on, {})
+  const data = storage(on, { untouched: 1 })
+  for (let i = 0; i < 52; i++) data.set('board:' + i, { savedAt: now - i })
+  await $.session.start(start)
+  expect([...data.keys()]).toEqual(['untouched', ...Array.from({ length: 50 }, (_, i) => 'board:' + i)])
+})
+
+test('startup registers progress, scans the session every 5s and recovers after a failed read', async ($, on) => {
   const { clock, opened, specs } = host(on, { HOME: 'C:/home', USERPROFILE: 'C:/other' })
   const roots: (string | undefined)[] = []
   const reads: string[] = []
@@ -623,7 +1051,7 @@ test('startup registers progress, scans the session every 20s and recovers after
   expect(opened).toEqual(['progress-board'])
   expect(specs).toEqual([['progress', false, false]])
   const ui = await pane($, 100)
-  await clock.advance(19_999)
+  await clock.advance(4_999)
   expect(roots).toEqual([])
   await clock.advance(1)
   expect(roots).toEqual(['C:/home/.claude/state/runs'])
@@ -631,7 +1059,7 @@ test('startup registers progress, scans the session every 20s and recovers after
   expect(await lines(ui)).toEqual([
     '▾ WORKERS  1 running', '▶ ' + live + ' gpt-6.3-astra 10m (silent 7m)',
   ])
-  await clock.advance(20_000)
+  await clock.advance(5_000)
   expect(await lines(ui)).toEqual([
     '▾ WORKERS  0 running', '✓ ' + live + ' exit 0', '✓ ' + older + ' exit 0',
   ])
@@ -643,14 +1071,32 @@ test('a slow directory read skips the overlapping tick and resumes on the next o
   const paths: string[] = []
   on('fs.list', async (_, e) => {
     paths.push((e.path ?? '').replace(/\\/g, '/'))
-    if (paths.length === 1) await clock.sleep(21_000)
+    if (paths.length === 1) await clock.sleep(6_000)
     return { value: [] }
   })
   await $.session.start(start)
-  await clock.advance(41_000)
+  await clock.advance(11_000)
   expect(paths).toEqual(['C:/profile/.claude/state/runs'])
-  await clock.advance(19_000)
+  await clock.advance(4_000)
   expect(paths).toHaveLength(2)
+})
+
+test('equal run rows skip a state write and changed elapsed text writes again', async ($, on) => {
+  const { clock } = host(on, { HOME: 'C:/home' })
+  const { writes, values } = board($, on)
+  on('fs.list', () => ({ value: [entry(live)] }))
+  on('fs.read', (_, e) => e.path.endsWith('run.json')
+    ? { value: metadata(live, 10) }
+    : { deny: 'missing' })
+  await $.session.start(start)
+  await clock.advance(20_000)
+  expect(values.runs).toEqual({ shape: 'pb-1', value: [{ text: '▶ ' + live + ' gpt-6.3-astra 10m', finished: false }] })
+  expect(writes.filter(key => key === 'runs')).toEqual(['runs'])
+  await clock.advance(20_000)
+  expect(writes.filter(key => key === 'runs')).toEqual(['runs'])
+  await clock.advance(20_000)
+  expect(values.runs).toEqual({ shape: 'pb-1', value: [{ text: '▶ ' + live + ' gpt-6.3-astra 11m', finished: false }] })
+  expect(writes.filter(key => key === 'runs')).toEqual(['runs', 'runs'])
 })
 
 test('fallback root, unreadable directory keeps the last snapshot, successful empty scan clears it', async ($, on) => {
@@ -666,13 +1112,13 @@ test('fallback root, unreadable directory keeps the last snapshot, successful em
     : { deny: 'missing' })
   await $.session.start(start)
   const ui = await pane($, 100)
-  await clock.advance(20_000)
+  await clock.advance(5_000)
   expect(paths).toEqual(['C:/Users/ADMIN/.claude/state/runs'])
   const row = '▶ ' + live + ' gpt-6.3-astra 10m'
   expect((await ui.find({ type: 'Text', text: /▶/ }))?.text).toBe(row)
-  await clock.advance(20_000)
+  await clock.advance(5_000)
   expect((await ui.find({ type: 'Text', text: /▶/ }))?.text).toBe(row)
-  await clock.advance(20_000)
+  await clock.advance(5_000)
   expect((await ui.find({ type: 'Text' }))?.text).toBe('No checklist yet.')
   await ui.unmount()
 })
