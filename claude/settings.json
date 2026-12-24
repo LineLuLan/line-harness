@@ -85,6 +85,7 @@
     ],
     "defaultMode": "auto"
   },
+  "model": "opus",
   "skillOverrides": {
     "ai-cost-per-order": "off",
     "ai-research-lead": "off",
@@ -477,6 +478,9 @@
     "claude-opus-5-5": {
       "effortLevel": "high",
       "autoCompactWindow": "auto"
+    },
+    "claude-opus-5-6": {
+      "effortLevel": "high"
     }
   },
   "theme": "dark-daltonized",
@@ -499,6 +503,5 @@
       "Default / protected branches: main and dev are protected in every TwoHearts repository; promotion is a weekly dev -> main release per the release policy. Pull-request target branches are chosen only by Line (see the soft_deny rules).",
       "Sensitive data locations & audiences: D:\\01_Workspaces\\TwoHearts\\.env.local (canonical local env file; values are loaded into child processes only and never printed, copied, summarized, or committed), every .env, .env.* and .env.production file in the child repositories, twohearts-delivery-backend\\src\\shared\\secrets-bootstrap.ts, the IAM policy directory twohearts-delivery-backend\\infra\\iam\\ (for example task-role-secrets-policy.json), credential-seeding scripts under twohearts-delivery-backend\\scripts\\inserts\\ whose name contains \"credential\" (for example seed-kfc-pos-credentials.ts), and the local-only Joi data lab at D:\\06_Data_Lake\\Twohearts (raw production-like dumps with customer PII; read-only audit use, never shared, exported, or committed)."
     ]
-  },
-  "model": "opus"
+  }
 }

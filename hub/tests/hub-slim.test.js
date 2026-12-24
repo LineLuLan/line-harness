@@ -212,6 +212,24 @@ test('slim UI: Trace initially shows problem sessions, All restores clean sessio
   tree = elements(ui.Trace({ d })); assert.equal(tree.filter(x => x.props?.class?.startsWith('srow')).length, 3);
 });
 
+test('Flow diagram renders current harness facts within its SVG canvas', async () => {
+  const ui = await views();
+  const svg = elements(ui.Page({ id: 'flow', p: {} })).find(node => node.type === 'svg');
+  assert.ok(svg);
+  const tree = elements(svg), copy = strings(tree);
+  const height = Number(svg.props.viewBox.trim().split(/\s+/)[3]);
+  const textYs = tree.filter(node => node.type === 'text').map(node => Number(node.props.y));
+  assert.ok(textYs.length);
+  const maxY = Math.max(...textYs);
+  assert.ok(height >= maxY, `text at y=${maxY} exceeds viewBox height ${height}`);
+  for (const label of ['GPT-6.3 Astra', 'GPT-6.2 Sol', 'Astra pre-read', 'ORACLE', 'SAFETY FACT', 'Session Rail',
+    'Overnight watchdog', 'Dir lock + cap', 'Astra · Fable on Critical final', '+ pitfalls · repo-facts',
+    'FAIL → attack the premise · fix · new reviewer · 2 P0/P1 FAILs → redesign']) {
+    assert.ok(copy.includes(label), `missing label: ${label}`);
+  }
+  assert.doesNotMatch(copy, /GPT-6\.2 Astra|Fable pre-read/);
+});
+
 test('slim routes: every retired hash redirects, including model keys', async () => {
   const route = await import(`data:text/javascript;base64,${fs.readFileSync(path.join(web, 'route.js')).toString('base64')}`);
   for (const [old, page] of Object.entries({ supervisor: 'work', workers: 'work', gates: 'work', productivity: 'work',

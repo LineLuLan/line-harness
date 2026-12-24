@@ -202,6 +202,107 @@ test('concurrent waits both land with distinct ids and a current count', async (
 
 const long = 'x'.repeat(201)
 const change = { action: 'update', list: 'task', id: 't1', status: 'done' }
+const roadmap = { ...plan, items: ['Merge bundle', 'F4a4 Chat AI', 'F3b.5'] }
+const nowTask = { ...task, title: 'Customer data', items: ['a', 'b'] }
+const planStep = { action: 'update', list: 'plan', id: 'p1', status: 'in_progress' }
+const started = 'task "Customer data": 0/2 done'
+const completed = 'task "Customer data": 2/2 done'
+const startAdvice = '. If earlier steps are finished, mark them done; mark the step this task belongs to in_progress (update list=plan).'
+
+for (const [name, statuses, state] of [
+  ['active step', ['in_progress'], 'step p1 "Merge bundle" is in progress, 0/3 done'],
+  ['no active step', ['done'], 'no step is in progress, 1/3 done'],
+  ['first active step wins and blocked is unfinished', ['blocked', 'in_progress', 'in_progress'], 'step p2 "F4a4 Chat AI" is in progress, 0/3 done'],
+] as const) {
+  test('1 set_task reminder: ' + name, async ($, on) => {
+    const { call } = board($, on)
+    await call(roadmap)
+    for (const [index, status] of statuses.entries())
+      await call({ ...planStep, id: 'p' + (index + 1), status })
+    expect((await call(nowTask)).result).toBe(started + '\nROADMAP CHECK: ' + state + startAdvice)
+  })
+}
+
+test('2 task-complete reminder', async ($, on) => {
+  const { call, step } = board($, on)
+  await call(roadmap)
+  await call(planStep)
+  await call(nowTask)
+  await step('t1', 'done')
+  await step('t2', 'in_progress')
+  expect((await step('t2', 'done')).result).toBe(completed +
+    '\nROADMAP CHECK: task "Customer data" is complete. Mark its roadmap step done and the next step in_progress (update list=plan).')
+})
+
+test('3a set_task without plan', async ($, on) => {
+  const { call } = board($, on)
+  expect((await call(nowTask)).result).toBe(started)
+})
+
+test('3b set_task with complete plan', async ($, on) => {
+  const { call } = board($, on)
+  await call({ ...plan, items: ['one'] })
+  await call({ ...planStep, status: 'done' })
+  expect((await call(nowTask)).result).toBe(started)
+})
+
+test('3c set_plan', async ($, on) => {
+  const { call } = board($, on)
+  expect((await call(roadmap)).result).toBe('plan "Release": 0/3 done')
+})
+
+test('3d plan updates', async ($, on) => {
+  const { call } = board($, on)
+  await call(roadmap)
+  for (const status of ['pending', 'in_progress', 'blocked', 'done'])
+    expect((await call({ ...planStep, status })).result).toBe('plan "Release": ' + (status === 'done' ? 1 : 0) + '/3 done')
+})
+
+test('3e another task item remains unfinished', async ($, on) => {
+  const { call, step } = board($, on)
+  await call(roadmap)
+  await call(nowTask)
+  expect((await step('t1', 'done')).result).toBe('task "Customer data": 1/2 done')
+})
+
+test('3f already complete task', async ($, on) => {
+  const { call, step } = board($, on)
+  await call(roadmap)
+  await call(nowTask)
+  await step('t1', 'done')
+  await step('t2', 'done')
+  expect((await step('t2', 'done')).result).toBe(completed)
+})
+
+test('3g in_progress or blocked task item', async ($, on) => {
+  const { call, step } = board($, on)
+  await call(roadmap)
+  await call(nowTask)
+  for (const status of ['in_progress', 'blocked'])
+    expect((await step('t1', status)).result).toBe(started)
+})
+
+for (const hasPlan of [false, true]) {
+  test('3h task finishes with ' + (hasPlan ? 'complete plan' : 'no plan'), async ($, on) => {
+    const { call, step } = board($, on)
+    if (hasPlan) {
+      await call({ ...plan, items: ['one'] })
+      await call({ ...planStep, status: 'done' })
+    }
+    await call(nowTask)
+    await step('t1', 'done')
+    expect((await step('t2', 'done')).result).toBe(completed)
+  })
+}
+
+test('3i denied calls', async ($, on) => {
+  const { call, step } = board($, on)
+  await call(roadmap)
+  await call(nowTask)
+  expect((await step('t3', 'done')).deny).toBe('Unknown item id')
+  expect((await call({ action: 'set_task' })).deny).toBe('Provide title and items')
+})
+
 const refused: [string, Record<string, unknown>][] = [
   ['unknown step', { ...change, id: 't5' }],
   ['unknown wait', { action: 'wait_done', id: 'w2' }],
@@ -1403,6 +1504,15 @@ test('fallback root, unreadable directory keeps the last snapshot, successful em
   await clock.advance(5_000)
   expect((await ui.find({ type: 'Text' }))?.text).toBe('No checklist yet.')
   await ui.unmount()
+})
+
+test('4 instructions text places roadmap guidance after set_plan', async ($, on) => {
+  on('prompt.compose', () => ({ sections: [] }))
+  const { sections } = await $.prompt.compose({
+    model: 'test', promptModel: 'test', surfaces: ['terminal'], tools: [tool], outputStyle: null, traits: [],
+  })
+  expect(sections.find(section => section.id === 'progress-board:checklists')?.text).toContain(
+    'Call set_plan when Line agrees to a multi-task plan. When a task starts or finishes a roadmap step, update the plan in the same turn. Call wait_add')
 })
 
 test('prompt appends one short session section after existing sections', async ($, on) => {

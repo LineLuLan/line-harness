@@ -32,6 +32,18 @@ const maxItems = 30
 const LABEL_DELAY_MS = 1500
 const NUDGE = '[PROGRESS] This turn has made 3+ tool calls and the board has no task for it. ' +
   'Call mcp__progress-board__progress set_task now with the remaining steps (short English), then update each step as it starts and ends.'
+
+function roadmapCheck(list: Checklist | null, completedTask?: string) {
+  if (!list || count(list) === list.items.length) return ''
+  const prefix = '\nROADMAP CHECK: '
+  if (completedTask) return prefix + 'task "' + completedTask + '" is complete. ' +
+    'Mark its roadmap step done and the next step in_progress (update list=plan).'
+  const active = list.items.find(item => item.status === 'in_progress')
+  const state = active ? 'step ' + active.id + ' "' + active.text + '" is in progress' : 'no step is in progress'
+  return prefix + state + ', ' + fraction(list) + ' done. If earlier steps are finished, mark them done; ' +
+    'mark the step this task belongs to in_progress (update list=plan).'
+}
+
 const short = { type: 'string', maxLength: limit }
 const schema = {
   type: 'object', required: ['action'], additionalProperties: false,
@@ -51,6 +63,7 @@ const instructions = {
   id: 'progress-board:checklists', scope: 'session',
   text: 'Keep the progress tool current without being asked. Call set_task at the start of any task with 3+ steps. ' +
     'Use update as each step starts and ends. Call set_plan when Line agrees to a multi-task plan. ' +
+    'When a task starts or finishes a roadmap step, update the plan in the same turn. ' +
     'Call wait_add whenever you ask Line for approval or action, then wait_done when Line answers. ' +
     'Never invent steps you will not perform. Write titles, items, notes and wait texts in short English (Line, 2026-12-23), whatever language the chat uses.',
 } as const
@@ -575,6 +588,7 @@ export const register: Register = on => {
         }
         if (name === 'task') await update($, usage, () => emptyUsage)
         result = await save(name, value)
+        if (name === 'task') result += roadmapCheck(await read($, plan))
       } else if (action === 'update') {
         if (!list || !validStatus(status)) return { deny: 'Provide list and status' }
         const value = list === 'plan' ? await read($, plan) : await read($, task)
@@ -585,6 +599,9 @@ export const register: Register = on => {
             ? { ...item, status, ...(note === undefined ? {} : { note: note.trim() }) } : item),
         }
         result = await save(list, changed)
+        if (list === 'task' && status === 'done' && count(value) < value.items.length &&
+            count(changed) === changed.items.length)
+          result += roadmapCheck(await read($, plan), value.title)
       } else if (action === 'wait_add') {
         if (!text?.trim()) return { deny: 'Provide text' }
         const nextId = 'w' + await update($, waitSequence, n => n + 1)

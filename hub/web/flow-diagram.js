@@ -2,8 +2,9 @@
  * "execution pipeline" style Line picked (2026-11-15, NVIDIA draw.io reference): icon tiles for artifacts and tools,
  * hexagons for agents, titled rails for cross-cutting systems, orthogonal wires. Hub theme tokens only, no live numbers.
  * Rows: (A) Line -> Opus -> task packet -> codex-do -> worker models; (B) worker steps -> collect -> L1 -> L2 -> L3 -> Critical;
- * rails: quota + routing, safety; bottom: evidence -> verified gate -> ship -> Line Hub -> tune rules.
- * Status: done. Next: none. Blockers: none. Confidence: screenshots at 1440x900 and 1920x1080. */
+ * rails: quota + routing, safety, session; bottom: evidence -> verified gate -> ship -> Line Hub -> tune rules.
+ * Status: updated to the 2026-12-24 harness. Next: host screenshots at 1440px and 390px.
+ * Blockers: none. Confidence: render test covers labels and text baselines. */
 import { h } from 'preact';
 import htm from 'htm';
 
@@ -80,20 +81,20 @@ const Note = ({ x, y, t, c = C.wire, anchor = 'middle', rotate }) => html`<text 
   transform=${rotate ? `rotate(${rotate} ${x} ${y})` : null}>${t}</text>`;
 
 // One rail: titled panel with six icon + caption steps joined left to right.
-function Rail({ y, title, steps }) {
+function Rail({ y, title, steps, wireStartOffset = 150 }) {
   const xs = steps.map((_, i) => 132 + i * 202);
   return html`<g><${Panel} x=${100} y=${y} w=${1240} h=${86} title=${title} c=${steps[1][1]} />
     ${steps.map(([kind, c, icon, t, s], i) => html`<g>
       ${kind === 'hex' ? html`<${Hex} x=${xs[i]} y=${y + 52} r=${21} c=${c} icon=${icon} />` : html`<${Tile} x=${xs[i]} y=${y + 52} s=${38} c=${c} icon=${icon} />`}
       <${Cap} x=${xs[i] + 30} y=${y + 49} t=${t} s=${s} side=${true} />
-      ${i < steps.length - 1 ? html`<${Wire} d=${`M${xs[i] + 150},${y + 52} H${xs[i + 1] - 26}`} />` : null}</g>`)}</g>`;
+      ${i < steps.length - 1 ? html`<${Wire} d=${`M${xs[i] + wireStartOffset},${y + 52} H${xs[i + 1] - 26}`} />` : null}</g>`)}</g>`;
 }
 
 export function FlowDiagram() {
   const fan = [[266, 'Read scope', 'only the packet files'], [312, 'Smallest change', 'match the code style'], [358, 'Run VALIDATE', 'the packet command'], [404, 'Report', 'diff + result, or STOP']];
   return html`<div class="flow-wrap">
-    <svg class="flow-svg" viewBox="0 0 1440 800" preserveAspectRatio="xMidYMid meet" role="img"
-      aria-label="Line's agent-coding harness: Line asks, Opus plans and writes a task packet, codex-do dispatches a Codex model in a sandbox, three review layers check the result, verified work ships and Line Hub measures it.">
+    <svg class="flow-svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid meet" role="img"
+      aria-label="Line's agent-coding harness: Line asks, Opus plans and writes a task packet, codex-do dispatches a Codex model in a sandbox, three review layers check the result, verified work ships and Line Hub measures it. The Session Rail shows tools for managing sessions.">
       <defs>${MARKS.map(([k, v]) => html`<marker id=${`f-arrow-${k}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
         <path d="M0,0 L10,5 L0,10 z" fill=${v} /></marker>`)}
         <linearGradient id="f-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".38" /><stop offset=".55" stop-color="#fff" stop-opacity="0" /></linearGradient>
@@ -102,7 +103,7 @@ export function FlowDiagram() {
         <radialGradient id="f-vig" cx=".5" cy=".45" r=".75"><stop offset=".55" stop-color="var(--paper)" stop-opacity="0" /><stop offset="1" stop-color="var(--paper)" stop-opacity=".85" /></radialGradient>
         <linearGradient id="f-title" x1="0" x2="1"><stop offset="0" stop-color="var(--kafka-2)" /><stop offset=".55" stop-color="var(--nebula-2)" /><stop offset="1" stop-color="var(--aurora)" /></linearGradient>
       </defs>
-      <rect x="-200" y="-200" width="1840" height="1200" fill="url(#f-dots)" /><rect x="-200" y="-200" width="1840" height="1200" fill="url(#f-vig)" />
+      <rect x="-200" y="-102" width="1840" height="1200" fill="url(#f-dots)" /><rect x="-200" y="-102" width="1840" height="1200" fill="url(#f-vig)" />
 
       <text x="28" y="40" class="f-h1" fill="url(#f-title)" style="fill: url(#f-title)">Line Harness · Execution Pipeline</text>
       <text x="28" y="61" class="f-h2">From one request to a sandboxed build, three review layers and a verified ship.</text>
@@ -120,18 +121,19 @@ export function FlowDiagram() {
       <${Cap} x=${256} y=${178} t="Opus 5.5 · supervisor" s="plan · tier · route · verify" />
       <${Wire} d="M290,125 H398" c=${C.claude} main />
       <${Note} x=${344} y=${117} t="writes" />
-      <${Panel} x=${400} y=${78} w=${360} h=${108} title="Task packet · one per job" />
+      <${Panel} x=${400} y=${78} w=${442} h=${108} title="Task packet · one per job" />
       <${Tile} x=${442} y=${142} s=${46} c=${C.art} icon="file" />
-      <g>${['GOAL', 'CRITERIA', 'FILES', 'CONSTRAINTS', 'VALIDATE', 'STOP RULES'].map((t, i) => html`
-        <rect x=${480 + (i % 3) * 92} y=${i < 3 ? 108 : 146} width="84" height="26" rx="5" fill="var(--surface)" stroke="var(--line)" />
-        <text x=${522 + (i % 3) * 92} y=${i < 3 ? 125 : 163} class="f-chip" text-anchor="middle">${t}</text>`)}</g>
-      <${Wire} d="M760,125 H840" c=${C.art} main />
-      <${Tile} x=${870} y=${125} s=${56} c=${C.codex} icon="term" />
-      <${Cap} x=${870} y=${174} t="codex-do" s="lint · sandbox · log" />
-      <${Wire} d="M898,125 H930 V84 H1320 V95" c=${C.codex} main />
+      <g>${['GOAL', 'CRITERIA', 'FILES', 'CONSTRAINTS', 'VALIDATE', 'STOP RULES', 'ORACLE', 'SAFETY FACT'].map((t, i) => html`
+        <rect x=${476 + (i % 4) * 90} y=${i < 4 ? 108 : 140} width="84" height="26" rx="5" fill="var(--surface)" stroke="var(--line)" />
+        <text x=${518 + (i % 4) * 90} y=${i < 4 ? 125 : 157} class="f-chip" text-anchor="middle">${t}</text>`)}</g>
+      <${Note} x=${653} y=${180} t="+ pitfalls · repo-facts" />
+      <${Wire} d="M842,125 H862" c=${C.art} main />
+      <${Tile} x=${892} y=${125} s=${56} c=${C.codex} icon="term" />
+      <${Cap} x=${892} y=${174} t="codex-do" s="lint · sandbox · log" />
+      <${Wire} d="M920,125 H930 V84 H1320 V95" c=${C.codex} main />
       ${[990, 1100, 1210].map(x => html`<${Wire} d=${`M${x},84 V95`} c=${C.codex} main />`)}
       <${Note} x=${1155} y=${77} t="dispatch by tier + quota" c=${C.codex} />
-      ${[[990, C.codex, 'GPT-6.2 Sol', 'Standard-A'], [1100, C.codex, 'GPT-6.2 Astra', 'Std-B · Important+'], [1210, C.codex, 'Sol then Astra', 'exploration'], [1320, C.claude, 'Opus subagent', 'when Codex runs hot']].map(([x, c, t, s]) => html`
+      ${[[990, C.codex, 'GPT-6.2 Sol', 'Standard-A'], [1100, C.codex, 'GPT-6.3 Astra', 'Std-B · Important+'], [1210, C.codex, 'Sol then Astra', 'exploration'], [1320, C.claude, 'Opus subagent', 'when Codex runs hot']].map(([x, c, t, s]) => html`
         <${Hex} x=${x} y=${125} r=${28} c=${c} icon="net" dashed=${c === C.claude} /><${Cap} x=${x} y=${174} t=${t} s=${s} />`)}
       <${Wire} d="M1348,125 H1422 V214 H58 V335 H90" c=${C.codex} main />
 
@@ -155,16 +157,16 @@ export function FlowDiagram() {
       <${Cap} x=${690} y=${384} t="L1 · gates" s="tests · lint · secrets" />
       <${Wire} d="M720,335 H838" c=${C.good} main />
       <${Hex} x=${868} y=${335} r=${30} c=${C.claude2} icon="eye" />
-      <${Cap} x=${868} y=${384} t="L2 · fresh model" s="Astra or Fable · per criterion" />
+      <${Cap} x=${868} y=${384} t="L2 · fresh model" s="Astra · Fable on Critical final" />
       <${Wire} d="M898,335 H1016" c=${C.claude2} main />
       <${Hex} x=${1046} y=${335} r=${30} c=${C.claude} icon="shield" />
       <${Cap} x=${1046} y=${384} t="L3 · Opus verifies" s="runs the change for real" />
       <${Wire} d="M1076,335 H1196" c=${C.claude} main />
       <${Hex} x=${1226} y=${335} r=${26} c=${C.line} icon="key" dashed=${true} />
       <${Cap} x=${1226} y=${380} t="Critical only" s="Line approves in writing" />
-      <${Wire} d="M1252,335 H1406 V660 H930 V684" c=${C.good} main />
+      <${Wire} d="M1252,335 H1406 V758 H930 V782" c=${C.good} main />
       <${Wire} d="M868,305 V240 H120 V303" c=${C.bad} dashed /><path d="M1046,305 V240 H868" stroke=${C.bad} stroke-width="1.4" stroke-dasharray="5 4" fill="none" />
-      <${Note} x=${640} y=${234} t="FAIL → worker fixes, new reviewer · max 2, then redesign" c=${C.bad} />
+      <${Note} x=${640} y=${234} t="FAIL → attack the premise · fix · new reviewer · 2 P0/P1 FAILs → redesign" c=${C.bad} />
 
       <!-- rails -->
       <${Rail} y=${428} title="Quota & Routing Rail" steps=${[
@@ -172,39 +174,43 @@ export function FlowDiagram() {
         ['tile', C.rule, 'grid', 'Levels', 'Codex C0–C3 · Claude K'], ['tile', C.rule, 'route', 'Route matrix', 'work × level → model'],
         ['hex', C.codex, 'swap', 'Fallback', 'Sol · Opus subagent'], ['hex', C.codex, 'swap', 'C3 account switch', 'All accounts out → Opus']]} />
       <${Rail} y=${526} title="Safety Rail" steps=${[
-        ['tile', C.art, 'list', 'Packet lint', 'headings · exit 74'], ['hex', C.claude2, 'eye', 'Fable pre-read', 'Important + Critical'],
-        ['hex', C.good, 'lock', 'Sandbox', 'repo root as -Dir'], ['hex', C.good, 'grid', 'Dir lock', 'one worker per repo'],
+        ['tile', C.art, 'list', 'Packet lint', 'headings · exit 74'], ['hex', C.codex, 'eye', 'Astra pre-read', 'Important + Critical'],
+        ['hex', C.good, 'lock', 'Sandbox', 'repo root as -Dir'], ['hex', C.good, 'grid', 'Dir lock + cap', '1 per repo · ≤ 3 total'],
         ['hex', C.good, 'pulse', 'Heartbeat', 'zombie after 5 min'], ['hex', C.good, 'redo', 'Resume', '≤ 3, then fresh']]} />
+      <${Rail} y=${624} title="Session Rail" wireStartOffset=${164} steps=${[
+        ['tile', C.art, 'list', 'Progress board', 'live checklist for Line'], ['tile', C.art, 'file', 'Handoff', '6 sections · next step'],
+        ['tile', C.rule, 'swap', 'Auto-compact', '400k window'], ['tile', C.rule, 'redo', 'Overnight watchdog', 'reopens dead sessions'],
+        ['tile', C.good, 'lock', 'Push guard', 'Line types push ok'], ['tile', C.art, 'merge', 'Repo sync', 'redact · English only']]} />
 
       <!-- bottom: evidence -> verified gate -> ship -> measure -->
-      <${Wire} d="M44,125 H34 V712 H96" c=${C.line} dashed />
-      <${Note} x=${24} y=${560} t="Line reads evidence" c=${C.line} rotate=${-90} />
-      <${Panel} x=${100} y=${630} w=${610} h=${160} title="Evidence" />
+      <${Wire} d="M44,125 H34 V810 H96" c=${C.line} dashed />
+      <${Note} x=${24} y=${658} t="Line reads evidence" c=${C.line} rotate=${-90} />
+      <${Panel} x=${100} y=${728} w=${610} h=${160} title="Evidence" />
       ${[['file', 'diff', 'git diff'], ['code', 'VALIDATE', 're-run by Opus'], ['check', 'Review log', 'P0–P3 · per criterion'], ['db', 'Ledger line', 'runs= linked']].map(([icon, t, s], i) => html`
-        <rect x=${114 + i * 148} y="664" width="136" height="114" rx="6" fill="var(--surface)" stroke="var(--line)" />
-        <${Tile} x=${182 + i * 148} y=${706} s=${44} c=${C.art} icon=${icon} /><${Cap} x=${182 + i * 148} y=${750} t=${t} s=${s} />`)}
-      <${Wire} d="M710,712 H902" c=${C.good} main />
-      <${Tile} x=${930} y=${712} s=${54} c=${C.good} icon="check" />
-      <${Cap} x=${930} y=${757} t="Verified" s="only this ships" />
-      <rect x="740" y="640" width="160" height="58" rx="6" fill="var(--panel)" stroke="var(--line)" />
-      ${['L1 gates green', 'L2 PASS (Important+)', 'L3 ran it for real'].map((t, i) => html`<text x="752" y=${658 + i * 15} class="f-sub">✓ ${t}</text>`)}
-      <${Wire} d="M957,712 H1068" c=${C.good} main />
-      <${Tile} x=${1096} y=${712} s=${54} c=${C.good} icon="ship" />
-      <${Cap} x=${1096} y=${757} t="Ship" s="install live + backup" />
-      <${Wire} d="M1123,712 H1238" c=${C.good} main />
-      <${Tile} x=${1266} y=${712} s=${54} c=${C.claude2} icon="chart" />
-      <${Cap} x=${1266} y=${757} t="Line Hub" s="measures · alerts Line" />
-      <${Wire} d="M1293,712 H1376 V471 H1344" c=${C.rule} dashed />
-      <${Note} x=${1394} y=${600} t="measure → tune rules" c=${C.rule} rotate=${-90} />
-      <text x="1096" y="790" class="f-tag" text-anchor="middle">push only on Line's order (push guard)</text>
+        <rect x=${114 + i * 148} y="762" width="136" height="114" rx="6" fill="var(--surface)" stroke="var(--line)" />
+        <${Tile} x=${182 + i * 148} y=${804} s=${44} c=${C.art} icon=${icon} /><${Cap} x=${182 + i * 148} y=${848} t=${t} s=${s} />`)}
+      <${Wire} d="M710,810 H902" c=${C.good} main />
+      <${Tile} x=${930} y=${810} s=${54} c=${C.good} icon="check" />
+      <${Cap} x=${930} y=${855} t="Verified" s="only this ships" />
+      <rect x="740" y="738" width="160" height="58" rx="6" fill="var(--panel)" stroke="var(--line)" />
+      ${['L1 gates green', 'L2 PASS (Important+)', 'L3 ran it for real'].map((t, i) => html`<text x="752" y=${756 + i * 15} class="f-sub">✓ ${t}</text>`)}
+      <${Wire} d="M957,810 H1068" c=${C.good} main />
+      <${Tile} x=${1096} y=${810} s=${54} c=${C.good} icon="ship" />
+      <${Cap} x=${1096} y=${855} t="Ship" s="install live + backup" />
+      <${Wire} d="M1123,810 H1238" c=${C.good} main />
+      <${Tile} x=${1266} y=${810} s=${54} c=${C.claude2} icon="chart" />
+      <${Cap} x=${1266} y=${855} t="Line Hub" s="measures · alerts Line" />
+      <${Wire} d="M1293,810 H1376 V471 H1344" c=${C.rule} dashed />
+      <${Note} x=${1394} y=${698} t="measure → tune rules" c=${C.rule} rotate=${-90} />
+      <text x="1096" y="888" class="f-tag" text-anchor="middle">push only on Line's order (push guard)</text>
 
       <!-- story steps + travelling packets -->
-      ${[[48, 99, 1, C.line], [226, 95, 2, C.claude], [400, 78, 3, C.art], [846, 101, 4, C.codex], [94, 309, 5, C.codex], [644, 282, 6, C.good], [907, 689, 7, C.good], [1073, 689, 8, C.good], [1243, 689, 9, C.claude2]]
+      ${[[48, 99, 1, C.line], [226, 95, 2, C.claude], [400, 78, 3, C.art], [868, 101, 4, C.codex], [94, 309, 5, C.codex], [644, 282, 6, C.good], [907, 787, 7, C.good], [1073, 787, 8, C.good], [1243, 787, 9, C.claude2]]
         .map(([x, y, n, c]) => html`<${Step} x=${x} y=${y} n=${n} c=${c} />`)}
-      <${Comets} tracks=${[['M106,125 H218', C.line, 1.6], ['M290,125 H398', C.claude, 1.6], ['M760,125 H840', C.art, 1.2],
-        ['M898,125 H930 V84 H1100 V97', C.codex, 2.4], ['M1348,125 H1422 V214 H58 V335 H90', C.codex, 5.5], ['M452,335 H660', C.art, 1.8],
-        ['M720,335 H1196', C.good, 3.2], ['M1252,335 H1406 V660 H930 V684', C.good, 4.2], ['M710,712 H902', C.good, 2], ['M957,712 H1238', C.good, 2.4],
-        ['M1293,712 H1376 V471 H1344', C.rule, 3.4]]} />
+      <${Comets} tracks=${[['M106,125 H218', C.line, 1.6], ['M290,125 H398', C.claude, 1.6], ['M842,125 H862', C.art, 1.2],
+        ['M920,125 H930 V84 H1100 V97', C.codex, 2.4], ['M1348,125 H1422 V214 H58 V335 H90', C.codex, 5.5], ['M452,335 H660', C.art, 1.8],
+        ['M720,335 H1196', C.good, 3.2], ['M1252,335 H1406 V758 H930 V782', C.good, 4.2], ['M710,810 H902', C.good, 2], ['M957,810 H1238', C.good, 2.4],
+        ['M1293,810 H1376 V471 H1344', C.rule, 3.4]]} />
     </svg>
   </div>`;
 }
