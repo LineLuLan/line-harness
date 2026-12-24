@@ -37,5 +37,5 @@ NEXT after reboot, in order:
 
 - BIOS: Verified M3CN50WW (release 2026-04-23), clean boot 02:09, VBS/HVCI still on, no new bugcheck.
 - Audio: Lenovo package extracted to Downloads\Lenovo-82Y9\TMP; InstallPackage.bat ran via pnputil but same-version packages were skipped ("no better matching driver"). Then deleted oem54 (hdxacplv 6.0.9464.1) and re-added it from the package; pnputil said "System reboot is needed". Line to reboot once more. Nahimic, Fortemedia, Realtek service and UAPO2 packages reported up-to-date.
-- Vanguard: Line chose to skip On-Demand for now ("Làm 1 và 2 thôi"). vgk Start still 1. Revisit only if crashes continue.
+- Vanguard: Line chose to skip On-Demand for now ("Just do 1 and 2"). vgk Start still 1. Revisit only if crashes continue.
 - Watch: bugcheck Id 1001 in System log and C:\Windows\Minidump after 2026-09-07 02:00.

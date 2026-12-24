@@ -48,14 +48,14 @@ runtime — values never printed/persisted). Codegraph now indexes twohearts-del
 - **Native MCP (for long multi-turn sessions):** `codex mcp-server` is registered as the `codex` MCP server in `~/.claude.json` (✔ verified connected). Claude calls the `codex` tool directly — no shell/stdin quirks, full config incl. Codex-side MCPs, ~36s startup. Use when the session shape needs multi-turn context (`codex-reply`) or Codex must query MCPs mid-task; also the fallback when the exec path is blocked. The full protocol lives in `~/.claude/CLAUDE.md` "ORCHESTRATION PROTOCOL" section.
 
 **Standing approval (user directive 2026-07-31):** Claude→Codex delegation is ALWAYS pre-approved
-("2 bạn là 1 hệ sinh thái thống nhất") — `mcp__codex`, `PowerShell(codex:*)`, `Bash(codex:*)`, and
+("The two of you form one unified ecosystem") — `mcp__codex`, `PowerShell(codex:*)`, `Bash(codex:*)`, and
 the codex-do.ps1 invocation are allowlisted in `~/.claude/settings.json`. Never ask permission just
 to hand coding work to Codex. The AGENTS.md hard-stop gates still apply to WHAT the work does
 (prod DB, schema/auth/payment/deploy, secrets, high-impact GitHub writes) — confirm those with the
 user, not the act of delegating.
 
 **Delegation-first is STRICT (user feedback 2026-08-01):** the user complained Claude kept
-self-implementing ("claude toàn tự làm") — they pay for Codex precisely so Codex bears the
+self-implementing ("Claude always does it all itself") — they pay for Codex precisely so Codex bears the
 implementation token cost. Claude self-edits ONLY for ≤~20-line mechanical edits or touch-ups
 to a fresh Codex diff. When a Codex path is blocked, fall back helper↔MCP; if BOTH fail, stop
 and report — never silently implement a chunk yourself (that's what caused Claude to burn its
@@ -65,4 +65,4 @@ See [[codex-agents-rules]] for the shared safety/operating rules and [[codex-set
 - 2026-09-28: settings.json model was found at opus[1m] (drifted since ~09-19); Line asked to restore it to claude-fable-5-1[1m] to match the CLAUDE.md supervisor rule. Done; takes effect on the next session.
 
 ## Supervisor model change 2026-09-28 (Line approved)
-Fable weekly quota hit 96% (shared weekly pool 51%). Line: "giảm gánh nặng bằng Opus 5.5". Applied: settings.json model `claude-opus-5-5[1m]` + `effortLevel: high` (Opus 5.5 defaults to medium); CLAUDE.md supervisor rule = Opus 5.5 default, `/model` to Fable 5.1 for layer-3 at Important (Critical: Fable 5.2 since 2026-11-14), hard root-cause, architecture; layer-2b subagent stays Fable 5.1; second-brain skill primary `claude-opus-5-5`. Opus 5.5 API price $4/$20 vs Fable $10/$50, same 1M context. Unmeasured: Opus 5.5 layer-3 catch rate; watch the ledger. Takes effect next session. Superseded 2026-11-15: Line moved every Fable step (L3 Important, subagents, root-cause) to Fable 5.2.
+Fable weekly quota hit 96% (shared weekly pool 51%). Line: "Use Opus 5.5 to reduce the load". Applied: settings.json model `claude-opus-5-5[1m]` + `effortLevel: high` (Opus 5.5 defaults to medium); CLAUDE.md supervisor rule = Opus 5.5 default, `/model` to Fable 5.1 for layer-3 at Important (Critical: Fable 5.2 since 2026-11-14), hard root-cause, architecture; layer-2b subagent stays Fable 5.1; second-brain skill primary `claude-opus-5-5`. Opus 5.5 API price $4/$20 vs Fable $10/$50, same 1M context. Unmeasured: Opus 5.5 layer-3 catch rate; watch the ledger. Takes effect next session. Superseded 2026-11-15: Line moved every Fable step (L3 Important, subagents, root-cause) to Fable 5.2.

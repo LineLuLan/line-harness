@@ -21,10 +21,10 @@ docs via context7. Nothing about library versions or APIs comes from memory.
 
 | Topic shape | Example | Evidence sources |
 |---|---|---|
-| Repo feature/system | "payment flow của TwoHearts" | Grep + line-range Read (+ context7 for the frameworks it uses) |
+| Repo feature/system | "TwoHearts payment flow" | Grep + line-range Read (+ context7 for the frameworks it uses) |
 | Framework/library | "Next.js App Router", "Drizzle migrations" | context7 (mandatory) |
 | Theory/concept | "event sourcing", "CAP theorem" | web search of primary sources, dated |
-| Mixed (most common) | "học feature X để tôi sửa nó" | all of the above |
+| Mixed (most common) | "learn feature X so I can fix it" | all of the above |
 
 If the topic is ambiguous (which repo? which feature? how deep?), ask ONE short
 question with 2–3 concrete options before gathering. Otherwise do not ask.
@@ -73,16 +73,16 @@ silently missing from the map is a defect of the explainer.
 
 Every explainer has exactly these four sections, in this order:
 
-1. **Trực giác (eli5)** — one analogy, one big diagram, under 100 words.
+1. **Intuition (eli5)** — one analogy, one big diagram, under 100 words.
    The reader should be able to redraw the diagram from memory.
-2. **Kiến trúc** — components and boundaries, one architecture diagram
+2. **Architecture** — components and boundaries, one architecture diagram
    (inline SVG or mermaid), the 3–5 design decisions that shaped it and WHY.
    For a repo system: which repos/modules own which responsibility.
-3. **Cơ chế** — the actual data flow: a sequence walkthrough of the main path
+3. **Mechanics** — the actual data flow: a sequence walkthrough of the main path
    (request → ... → response), key code excerpts with `path:line`, the
    framework APIs involved with their context7-verified behavior. Include one
    failure path, not just the happy path.
-4. **Thực hành** — reading order ("open these files in this order"), how to
+4. **Practice** — reading order ("open these files in this order"), how to
    change it safely (where tests live, what breaks first), top pitfalls, and
    5 self-check questions Line should be able to answer without looking.
 

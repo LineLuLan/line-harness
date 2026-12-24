@@ -244,6 +244,7 @@ Preview changes from the live Claude harness, then apply them from the repositor
 
 The replacements file stays outside the repository and supplies the local redaction rules.
 Sync stops before writing with exit code 2 for an unredacted e-mail, 3 for any detected secret, or 4 for a missing replacements file.
+Exit code 5 means sync found Vietnamese text outside the rules in `sync-vi-allow.txt`.
 
 ## What is not in this repository
 

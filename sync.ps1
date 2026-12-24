@@ -145,6 +145,79 @@ function Get-PathLeakKinds([string]$path) {
     }
 }
 
+# Intent: Keep Line's public backup English. Status: gate final content before any write.
+# Next: translate new hits at the source. Confidence: tests\sync-vi.test.ps1.
+function Get-VietnameseRules {
+    $allow = Join-Path $RepoRoot 'sync-vi-allow.txt'
+    if (-not [IO.File]::Exists($allow)) { return }
+    foreach ($line in [IO.File]::ReadAllLines($allow, $utf8)) {
+        if ($line -match '^\s*(#|$)') { continue }
+        $parts = $line -split '\t', 2
+        if ($parts.Count -ne 2 -or -not $parts[0] -or -not $parts[1]) { throw 'Invalid sync-vi-allow.txt rule' }
+        # ** crosses directories and **/ also matches zero directories.
+        $glob = [regex]::Escape($parts[0]).Replace('\*\*/', '(?:.*/)?').Replace('\*\*', '.*').Replace('\*', '[^/]*')
+        [pscustomobject]@{ Path = [regex]::new("^$glob$"); Line = [regex]::new($parts[1]) }
+    }
+}
+
+function Test-VietnameseText($pending) {
+    $vi = [regex]'[\u00C2\u00E2\u00CA\u00EA\u00D4\u00F4\u0102\u0103\u0110\u0111\u01A0\u01A1\u01AF\u01B0\u1EA0-\u1EF9]'
+    $allowRules = @(Get-VietnameseRules)
+    # A new destination may not be a repository. Don't discover a parent repo there.
+    if (Test-Path -LiteralPath (Join-Path $RepoRoot '.git')) {
+        $encoding = [Console]::OutputEncoding
+        try {
+            [Console]::OutputEncoding = $utf8
+            $tracked = @(git -C $RepoRoot -c core.quotePath=false ls-files)
+            if ($LASTEXITCODE) { throw 'Could not list tracked files for the Vietnamese scan' }
+        } finally { [Console]::OutputEncoding = $encoding }
+        foreach ($path in $tracked) {
+            if ($path -match '\.(md|ps1|psm1|js|mjs|cjs|ts|tsx|json|toml|txt|xml|yml|yaml|html|css)$' -and
+                -not $pending.ContainsKey($path)) {
+                $pending[$path] = $null
+            }
+        }
+    }
+
+    $count = 0
+    foreach ($path in ($pending.Keys | Sort-Object)) {
+        $value = $pending[$path]
+        $repoOnly = $null -eq $value
+        if ($repoOnly) {
+            $file = Join-Path $RepoRoot $path
+            if (-not [IO.File]::Exists($file)) { continue }
+            Assert-TargetParents $file
+            if ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked tracked file' }
+            $value = [IO.File]::ReadAllText($file, $utf8)
+        }
+        if (-not $vi.IsMatch($value)) { continue }
+        $matching = @($allowRules | Where-Object { $_.Path.IsMatch($path) })
+        $number = 0
+        :lines foreach ($line in [regex]::Split($value, '\r\n|\r|\n')) {
+            $number++
+            if (-not $vi.IsMatch($line)) { continue }
+            foreach ($rule in $matching) {
+                if ($rule.Line.IsMatch($line)) { continue lines }
+            }
+            $count++
+            if ($count -gt 20) { continue }
+            $display = $path
+            if ($repoOnly) {
+                # Tracked text did not pass through the mirror's leak checks.
+                if (Get-PathLeakKinds $path) { $display = '[redacted]' }
+                $line = Get-RedactedText $line
+                if (Find-Leaks $line $display -KindsOnly) { $line = '[redacted]' }
+            }
+            "VIETNAMESE $($display):$($number): $($line.Substring(0, [Math]::Min(100, $line.Length)))"
+        }
+    }
+    if ($count) {
+        "sync: Vietnamese lines=$count"
+        'sync: Vietnamese text outside sync-vi-allow.txt; translate at the source'
+        exit 5
+    }
+}
+
 function Assert-TargetParents([string]$target) {
     $parent = [IO.Directory]::GetParent($target)
     while ($null -ne $parent) {
@@ -179,6 +252,7 @@ $linkedDirectories = @{}
 $source = Get-MirrorIndex $LiveClaude $MemoryDir -Source
 $destination = Get-MirrorIndex $mirror (Join-Path $mirror 'memory')
 $changes = New-Object 'System.Collections.Generic.List[object]'
+$pendingText = @{}
 $hashes = [ordered]@{}
 $new = 0
 $updated = 0
@@ -256,6 +330,7 @@ foreach ($path in ($source.Keys | Sort-Object)) {
     }
     if ($leakExit -eq 0) {
         $target = Join-Path $RepoRoot $path
+        $pendingText[$path.Replace('\', '/')] = $value
         if ($DryRun) { $final = $null }
         $changes.Add([pscustomobject]@{ Target = $target; Bytes = $final; Updated = $exists })
     }
@@ -263,6 +338,7 @@ foreach ($path in ($source.Keys | Sort-Object)) {
 
 if ($leakExit -eq 0) {
     foreach ($change in $changes) { Assert-TargetParents $change.Target }
+    Test-VietnameseText $pendingText
 }
 if (-not $DryRun -and $leakExit -eq 0) {
     foreach ($change in $changes) {

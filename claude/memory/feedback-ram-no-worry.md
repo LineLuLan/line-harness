@@ -1,6 +1,6 @@
 ---
 name: feedback-ram-no-worry
-description: "Line 2026-11-14 - RAM thấp là bình thường; session/worker luôn chạy, harness KHÔNG BAO GIỜ tự chặn/chờ/tắt vì RAM, hết RAM thì để Windows tự xử"
+description: "Line 2026-11-14 - Low RAM is normal. Keep sessions and workers running. The harness must NEVER block, wait or stop work on its own because of RAM. Let Windows handle it if RAM runs out."
 metadata:
   node_type: memory
   type: feedback
@@ -8,7 +8,7 @@ metadata:
   modified: 2026-11-14T15:10:53.721Z
 ---
 
-RAM vật lý trống trên máy Line thường gần hết (0.5 GB), nhưng worker vẫn chạy đủ. Line: "các session luôn chạy; khi RAM còn ít, nó hết RAM thì nó tự tắt chứ không tự chủ động tắt".
+Line’s machine often has very little free physical RAM (0.5 GB), but workers still run to completion. Line: "Keep sessions running. When RAM is low, let the session stop on its own if it runs out. Don’t stop it in advance."
 
-**Why:** Line thấy thực tế run vẫn chạy tốt (pagefile cho commit headroom ~15 GB); một gate chặn/chờ vì RAM chỉ làm mất việc.
-**How to apply:** Không chặn, không chờ, không kill, không thêm ràng buộc "chạy 1 process" vì RAM; không nêu RAM thấp như rủi ro khi giao việc. `ram-preflight.ps1` (`Wait-FreeRam`) từ 2026-11-14 chỉ in commit headroom + cảnh báo, luôn trả $true. Hub rule b chỉ toast khi commit > 90% (thông báo, không dừng gì). Kill do timeout/cancel/zombie (không liên quan RAM) vẫn giữ. Xem [[ram-leak-investigation]].
+**Why:** Line sees that runs still work well (the pagefile gives ~15 GB of commit headroom). A gate that blocks or waits for RAM only wastes work.
+**How to apply:** Do not block, wait, kill processes or impose a "run 1 process" limit because of RAM. Do not list low RAM as a risk when assigning work. Since 2026-11-14, `ram-preflight.ps1` (`Wait-FreeRam`) only prints commit headroom and a warning. It always returns $true. Hub rule b only shows a toast when commit > 90% (notification only, nothing stops). Keep terminating processes on timeout, cancellation or zombie detection for reasons unrelated to RAM. See [[ram-leak-investigation]].

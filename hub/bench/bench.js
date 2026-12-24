@@ -104,7 +104,7 @@ try {
       { timestamp, type: 'turn_context', payload: { model: 'gpt-bench', effort: 'high' } }]);
   fs.utimesSync(codexFile, mtimeBase + 500.5, mtimeBase + 500.5);
   // Interleave large files among 600 independently opened/closed files by mtime.
-  // Vary size within 1â€“500 KiB, exercising both sides of the 64 KiB read boundary.
+  // Vary size within 1-500 KiB, exercising both sides of the 64 KiB read boundary.
   const smallSizes = [];
   let smallClaudeBytes = 0, smallCodexBytes = 0;
   for (let part = 0; part < 600; part++) {

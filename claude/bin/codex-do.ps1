@@ -260,6 +260,19 @@ if ($packet.ExitCode) {
 $promptText = $packet.Text
 . (Join-Path $PSScriptRoot 'codex-acc-lib.ps1')
 . (Join-Path $PSScriptRoot 'codex-sandbox-lib.ps1')
+# Intent: keep status and cancellation available after early launcher loss.
+# Status: prefer the launch record, use the wrapper's atomic identity only for PID 0.
+# Next: host cancellation check. Confidence: missing-PID fixtures.
+function Read-DispatchRunMetadata([string]$Folder) {
+  $record = Read-CodexRunMetadata -Folder $Folder
+  if (-not $Attach -and [int]$record.wrapperPid -eq 0 -and [IO.File]::Exists("$Folder\slot.json")) {
+    $slot = Read-CodexSharedText "$Folder\slot.json" | ConvertFrom-Json
+    if ([int]$slot.wrapperPid -gt 0 -and $slot.wrapperCreationDate) {
+      $record | Add-Member -NotePropertyMembers @{ wrapperPid = $slot.wrapperPid; wrapperCreationDate = $slot.wrapperCreationDate } -Force
+    }
+  }
+  return $record
+}
 $runsDir = Join-Path $stateDir 'runs'
 $runId = $null
 $runFolder = $null
@@ -270,7 +283,7 @@ if ($Attach -or $Cancel) {
     $latestRun = Get-ChildItem -LiteralPath $runsDir -Directory -ErrorAction SilentlyContinue |
       Where-Object { $_.Name -cmatch '\A\d{8}-\d{6}-[0-9a-f]{4}\z' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'run.json')) } |
       Where-Object {
-        try { [int](Read-CodexRunMetadata -Folder $_.FullName).wrapperPid -gt 0 } catch { $false }
+        try { [int](Read-DispatchRunMetadata -Folder $_.FullName).wrapperPid -gt 0 } catch { $false }
       } |
       Sort-Object CreationTimeUtc -Descending | Select-Object -First 1
     if ($null -ne $latestRun) { $runId = $latestRun.Name }
@@ -281,7 +294,7 @@ if ($Attach -or $Cancel) {
   }
   $runFolder = Join-Path $runsDir $runId
   try {
-    $run = Read-CodexRunMetadata -Folder $runFolder
+    $run = Read-DispatchRunMetadata -Folder $runFolder
     if ($run.runId -cne $runId -or -not $run.dir -or [int]$run.wrapperPid -le 0 -or -not $run.startedUtc) { throw 'invalid run metadata' }
     $Dir = [string]$run.dir
     $Account = [string]$run.account
@@ -821,6 +834,26 @@ function Update-RunOutputActivity {
   }
 }
 
+# Intent: limit Line's detached writable Codex runs, including resumes.
+# Status: each wrapper owns its wait and keeps its launch-time cap. Next: host concurrency test.
+# Blockers: WMI in the sandbox. Confidence: slot and wrapper fixtures.
+function Get-WorkerSlotCommands {
+  param([string]$Sandbox, [string]$RunFolder, [string]$Helper)
+
+  if ($Sandbox -eq 'read-only') { return }
+  $limit = 3
+  $value = $env:CODEX_DO_MAX_WORKERS
+  if ($null -ne $value) {
+    $parsed = 0
+    if ([int]::TryParse($value, [ref]$parsed) -and $parsed -ge 1 -and $parsed -le 16) { $limit = $parsed }
+    else { Write-Warning "CODEX_DO_MAX_WORKERS must be an integer from 1 to 16. Using $limit." }
+  }
+  # A missing script or a failed PowerShell startup must also fail open.
+  '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "{0}" -RunFolder "{1}" -Max {2} >nul 2>&1' -f $Helper, $RunFolder, $limit
+  'if not "%ERRORLEVEL%"=="0" >> "{0}\queue.log" echo slot-error worker-slot.ps1 missing or failed with exit %ERRORLEVEL%' -f $RunFolder
+  'if exist "{0}\queued" del "{0}\queued"' -f $RunFolder
+}
+
 function Wait-DetachedRun {
   param([string]$Folder, [object]$Run, [switch]$Replay)
 
@@ -829,6 +862,8 @@ function Wait-DetachedRun {
   $nextTreeUpdate = [datetime]::MinValue
   $outputPath = Join-Path $Folder 'out.log'
   $exitPath = Join-Path $Folder 'exit.txt'
+  $queueLog = Join-Path $Folder 'queue.log'
+  $announcedQueue = $false
   $position = 0L
   $missingSince = $null
   $buffer = New-Object byte[] 8192
@@ -837,6 +872,15 @@ function Wait-DetachedRun {
   while ($true) {
     # Check completion before reading: a published exit means the log is already final.
     $finished = Test-Path -LiteralPath $exitPath
+    if (-not $Replay -and -not $announcedQueue -and [IO.File]::Exists($queueLog)) {
+      try {
+        $queueText = Read-CodexSharedText $queueLog
+        if ($queueText -match '(?m)^queued: \d+/\d+ writable runs active; this run starts when a slot frees') {
+          Write-Host $Matches[0]
+          $announcedQueue = $true
+        } elseif ($queueText -match '(?m)^(granted |queue-timeout|slot-error )') { $announcedQueue = $true }
+      } catch [IO.IOException] {} # Retry on the next observer poll.
+    }
     if (-not $finished -and [DateTime]::UtcNow -ge $nextTreeUpdate) {
       try {
         $tree = @(Get-RunProcessTree -Run $Run -Folder $Folder)
@@ -1078,11 +1122,12 @@ function Write-RunTree {
     $temporary = Join-Path $Folder ('tree-' + [guid]::NewGuid().ToString('N') + '.tmp')
     try {
       [IO.File]::WriteAllText($temporary, (ConvertTo-Json -InputObject @($Tree) -Compress), (New-Object Text.UTF8Encoding($false)))
-      if (Test-Path -LiteralPath $path) { [IO.File]::Replace($temporary, $path, $null) }
+      # PS 5.1 binds $null to an invalid empty backup path, freezing the first snapshot.
+      if (Test-Path -LiteralPath $path) { [IO.File]::Replace($temporary, $path, [NullString]::Value) }
       else {
         try { [IO.File]::Move($temporary, $path) } catch [IO.IOException] {
           if (-not (Test-Path -LiteralPath $path)) { throw }
-          [IO.File]::Replace($temporary, $path, $null)
+          [IO.File]::Replace($temporary, $path, [NullString]::Value)
         }
       }
       return
@@ -1159,6 +1204,7 @@ function Stop-DetachedRun {
       }
     } finally { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force } }
   }
+  [IO.File]::Delete((Join-Path $Folder 'queued'))
   if ($stopped.Count -eq 0 -and $alreadyFinished) { Write-Host 'stopped PIDs: none (run already finished)' }
   elseif ($stopped.Count -eq 0) { Write-Host 'nothing verified to stop' }
   else { Write-Host "stopped PIDs: $($stopped -join ', ')" }
@@ -1269,7 +1315,7 @@ if ($Status) {
       $metadataPath = Join-Path $folder.FullName 'run.json'
       if (-not (Test-Path -LiteralPath $metadataPath)) { continue }
       try {
-        $metadata = Read-CodexRunMetadata -Folder $folder.FullName
+        $metadata = Read-DispatchRunMetadata -Folder $folder.FullName
         $started = ([datetime]$metadata.startedUtc).ToUniversalTime()
         $logPath = Join-Path $folder.FullName 'out.log'
         Update-RunOutputActivity -Folder $folder.FullName
@@ -1297,6 +1343,9 @@ if ($Status) {
           if ($sandboxFailure) { $code = 72 }
           $runState = if ($code -eq 0) { 'done' } else { "failed $code" }
           $elapsedEnd = [IO.File]::GetLastWriteTimeUtc($finishedPath)
+        } elseif ([IO.File]::Exists((Join-Path $folder.FullName 'queued')) -and
+            (Test-DispatchProcessAlive -ProcessId $metadata.wrapperPid -CreationDate $metadata.wrapperCreationDate)) {
+          $runState = 'queued'
         } elseif ([int]$metadata.wrapperPid -eq 0 -and ($now - $started).TotalSeconds -lt 30) {
           $runState = 'starting'
         } elseif ((Test-DispatchProcessAlive -ProcessId $metadata.wrapperPid -CreationDate $metadata.wrapperCreationDate) -or (Test-RunTreeAlive -Folder $folder.FullName)) {
@@ -1500,6 +1549,7 @@ if (-not $Attached) {
       # Intent: a bring-back script that never starts or dies early still seals the run. Status: G4 fix2. Next: none. Blockers: none. Confidence: run.cmd text test.
       $wrapper += 'if not exist "{0}" (> "{0}.tmp" echo 77 & move /y "{0}.tmp" "{0}" >nul)' -f $exitPath
     } else {
+      $wrapper += @(Get-WorkerSlotCommands -Sandbox $Sandbox -RunFolder $runFolder -Helper (Join-Path $PSScriptRoot 'worker-slot.ps1'))
       $wrapper += 'call "{0}" {1} < "{2}" > "{3}" 2>&1' -f $codexBin, $nativeArguments, $stdinPath, $outputPath
       $wrapper += '> "{0}.tmp" echo %ERRORLEVEL%' -f $exitPath
       $wrapper += 'move /y "{0}.tmp" "{0}" >nul' -f $exitPath
@@ -1522,6 +1572,7 @@ if (-not $Attached) {
       effort = $codexEffort; account = $accountName; resume = $Resume
       accountHome = $accountHome
       sandboxMode = $selection.Mode
+      requestedSandbox = $Sandbox
       startedUtc = $runStarted.ToUniversalTime().ToString('o'); wrapperPid = 0
       wrapperCreationDate = $null
       specFile = $specFullPath; specSha256 = $specSha256

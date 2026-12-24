@@ -8,7 +8,7 @@ metadata:
   modified: 2026-10-09T17:46:16.718Z
 ---
 
-Line (2026-10-10): "Nói chung phải làm sao nâng cấp và fix bug của harness của tôi là đc" — the goal is an upgraded, bug-free harness (codex-do, codex-review, codex-acc, hooks, statusline, CLAUDE.md rules).
+Line (2026-10-10): "Basically, just find a way to upgrade my harness and fix its bugs" — the goal is an upgraded, bug-free harness (codex-do, codex-review, codex-acc, hooks, statusline, CLAUDE.md rules).
 
 **Why:** Line cares about the result (workers that do not die, no annoying errors), not long explanations.
 

@@ -8,7 +8,7 @@ metadata:
   modified: 2026-12-03T15:37:11.992Z
 ---
 
-Line approved on 2026-12-03, in writing ("Cho phép lâu dài"), that the supervisor may create local CI snapshots in TwoHearts worktrees: `ci-snapshot.ps1` (commit-tree object under `refs/ci/snap-<tag>`) and `git branch -f ci/snap-<tag>` (needed by `ci-db-linux.ps1` and the Node 22 Docker runner).
+Line approved on 2026-12-03, in writing ("Grant standing permission"), that the supervisor may create local CI snapshots in TwoHearts worktrees: `ci-snapshot.ps1` (commit-tree object under `refs/ci/snap-<tag>`) and `git branch -f ci/snap-<tag>` (needed by `ci-db-linux.ps1` and the Node 22 Docker runner).
 
 **Why:** DB CI and Node 22 checks read from git, not the working tree; a pre-read flagged that these git writes had no written authorization.
 

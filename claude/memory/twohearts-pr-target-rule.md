@@ -13,7 +13,7 @@ which could have caused an agent to open PRs into `dev`/`main` unasked. The user
 **never open a pull request without asking them which branch it must target** — `dev` and `main`
 are never assumed, and a general "create a PR" authorization does not cover the target choice.
 
-**Why:** wrong-target PRs on TwoHearts product repos are a production-risk event ("tai họa");
+**Why:** wrong-target PRs on TwoHearts product repos are a production-risk event ("a disaster");
 the `feature -> dev -> main` model describes how changes flow, not authority to open PRs.
 
 **How to apply:** before creating ANY PR on TwoHearts work, ask the user for the target (base)

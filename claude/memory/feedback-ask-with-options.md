@@ -10,6 +10,6 @@ metadata:
 
 When Claude needs Line's yes/no or a choice (deletes, restarts, next step in SAFE mode), ask with the AskUserQuestion tool and give clickable options (recommended first), not only a question at the end of the reply.
 
-**Why:** 2026-12-12, during the C: drive cleanup, Line said "Hỏi tôi trong claude cho option chọn" after a plain-text approval question.
+**Why:** 2026-12-12, during the C: drive cleanup, Line said "Ask me in Claude and give me options to choose from" after a plain-text approval question.
 
 **How to apply:** Still show the facts (what, size, irreversible or not) in the reply text, then open AskUserQuestion. Overnight mode still forbids AskUserQuestion (see [[overnight-zombie-fix]]).

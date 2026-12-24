@@ -10,7 +10,7 @@ metadata:
 
 **Look (still valid from 2026-11-14):** v4 visual style - card padding <= 12px, gaps <= 10px, no big KPI tiles with WATCH badges, no big ALL CLEAR box. Line rejected v5 for heavy padding and tile style.
 
-**Content (new, 2026-11-15 - supersedes "add detail, never remove cards"):** Line: "ít thôi mà chất lượng". Show only what helps Line decide; drop numbers that are meaningless to a user. Too-detailed tabs (Gates/evaluation, Trace, others) are hard to read - simplify them.
+**Content (new, 2026-11-15 - supersedes "add detail, never remove cards"):** Line: "Keep it short and make it good". Show only what helps Line decide; drop numbers that are meaningless to a user. Too-detailed tabs (Gates/evaluation, Trace, others) are hard to read - simplify them.
 - Overview must ALWAYS fit in one screen window (no scroll) at Line's monitor (~2200 px wide screenshot).
 - Remove the "DO THIS NOW" banner from Overview (not needed).
 - Remove "Which model for which work today?" from Overview.

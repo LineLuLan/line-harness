@@ -22,7 +22,7 @@ In progress (scratchpad reliab, worker session 01a12e20-041e-7c00-88af-5784b4440
 **How to apply:** if workers start failing with "setup refresh had errors" again, check whether the Codex desktop app (ChatGPT.exe) is running. Scheduled tasks must use `conhost.exe --headless`. Related: [[harness-worker-deaths]], [[codex-sandbox-acl-corruption]], [[harness-upgrade-mandate]].
 
 
-## Doctor 2026-11-09 (applied, Line approved "dọn hết" + hook fix)
+## Doctor 2026-11-09 (applied, Line approved "clean it all up" + hook fix)
 - ~/AGENTS.md had come back 2026-11-08 00:58 (converted copy of CLAUDE.md, "Codex Opus 5.5", ~/.Codex paths); timestamps match the Codex desktop app's Claude-session import (external_agent_session_imports.json updated 00:59:10). Deleted again, backup D:\Backups\home-AGENTS.md.bak-20261109-regenerated. Watch for it after opening Codex desktop.
 - CLAUDE.md cut 20.1k -> 6.6k chars; full text kept at ~/.claude/docs/harness-reference.md; backup CLAUDE.md.bak-20261109-doctor.
 - settings.json (backup settings.json.bak-20261109-doctor): skillOverrides "off" for 59 unused bank skills + 9 unused commands (Codex side unchanged), eli5 plugin disabled, 4 PreToolUse guard timeouts 5 -> 15 s (they were timing out at 6-11 s PowerShell cold start = guard skipped), quality-typecheck PostToolUse async (was ~20 s blocking per edit).

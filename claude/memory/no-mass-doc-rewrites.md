@@ -10,8 +10,8 @@ metadata:
 
 User correction (2026-07-31, while planning TwoHearts docs work): I proposed "repairing" all
 broken docs in twohearts-delivery-backend (dead INDEX links, empty SPECs, missing
-CONTRACTS.md). The user stopped it: **"sửa lại hết thì đó là viết lại toàn bộ docs rồi, rất
-nguy hiểm, không được"** — repairing everything equals rewriting the whole doc corpus, which
+CONTRACTS.md). The user stopped it: **"Fixing all of it means rewriting all the docs. That is very
+dangerous. Do not do it."** — repairing everything equals rewriting the whole doc corpus, which
 is dangerous and forbidden.
 
 **Why:** existing docs are load-bearing knowledge; bulk rewrites by an agent can silently

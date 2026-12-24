@@ -1,0 +1,37 @@
+# Repo-relative glob, one tab, then a .NET regex. Escape detected letters with \uXXXX
+# so this tracked file passes the same scan without an exception for itself.
+
+# Keep the mode and overnight commands, budget guard wording and evidence labels literal.
+claude/CLAUDE.md	Bào Codex|bào codex|ch\u1ea1y qua \u0111\u00eam|t\u00f4i ng\u1ee7 \u0111\u00e2y|"ch\u1ea1y"|\u0111ã ki\u1ec3m tra tr\u00ean máy|theo m\u1ed9t ngu\u1ed3n|t\u00f4i \u0111oán
+# Quote the two commands that do not authorize extra spending.
+claude/docs/harness-reference.md	"ch\u1ea1y" or "ch\u1ea1y pilot"
+# Document the exact mode activation command.
+README.md	Bào Codex
+# Recognize historical dates in ontology entries.
+claude/bin/ontology-check.js	^\s*const history = /.*\(\?:t\u1eeb\|
+# Exercise the historical date matcher with a dated exit code.
+claude/tests/ontology-check.test.js	^\s*f\.write\(.*\\nt\u1eeb 1/2 exit 75\\n
+# Preserve claude skill routing phrases in metadata.
+claude/skills/*/SKILL.md	^ *(?:triggers|description):
+# Show the two literal prompts that invoke the learn skill.
+claude/skills/learn/SKILL.md	^(?:Turn "t\u00f4i mu\u1ed1n h\u1ecdc ABC" into ONE self-contained HTML file that teaches ABC in|### Example: "t\u00f4i mu\u1ed1n h\u1ecdc order webhook flow c\u1ee7a TwoHearts backend")$
+# Keep the bilingual customer and agent turns in the preprocessing example.
+claude/skills/conversation-data-preprocessing/SKILL.md	^(?:customer: cho minh 2 ca phe sua, one ít \u0111á\. giao 12 Nguyen Trai, 0900000000|agent: Ok b\u1ea1n, 2 milk coffee, one less ice\. T\u1ed5ng 70k\. Confirm\?)$
+# Keep the redacted input and target paired with the bilingual order.
+claude/skills/conversation-data-preprocessing/SKILL.md	^  (?:"input": "Cho mình 2 cà ph\u00ea s\u1eefa; m\u1ed9t ly ít \u0111á\. Giao \[ADDRESS\] lúc 09:00\. S\u0110T \[PHONE\]\."|"target": "Xác nh\u1eadn 2 cà ph\u00ea s\u1eefa, m\u1ed9t ly ít \u0111á, giao lúc 09:00\. T\u1ed5ng giá c\u1ea7n \u0111\u01b0\u1ee3c c\u00f4ng c\u1ee5 \u0111\u01a1n hàng xác nh\u1eadn\."),$
+# Preserve codex skill routing phrases in metadata.
+codex/skills/*/SKILL.md	^ *(?:triggers|description):
+# Show the two literal prompts that invoke the learn skill.
+codex/skills/learn/SKILL.md	^(?:Turn "t\u00f4i mu\u1ed1n h\u1ecdc ABC" into ONE self-contained HTML file that teaches ABC in|### Example: "t\u00f4i mu\u1ed1n h\u1ecdc order webhook flow c\u1ee7a TwoHearts backend")$
+# Keep the bilingual customer and agent turns in the preprocessing example.
+codex/skills/conversation-data-preprocessing/SKILL.md	^(?:customer: cho minh 2 ca phe sua, one ít \u0111á\. giao 12 Nguyen Trai, 0900000000|agent: Ok b\u1ea1n, 2 milk coffee, one less ice\. T\u1ed5ng 70k\. Confirm\?)$
+# Keep the redacted input and target paired with the bilingual order.
+codex/skills/conversation-data-preprocessing/SKILL.md	^  (?:"input": "Cho mình 2 cà ph\u00ea s\u1eefa; m\u1ed9t ly ít \u0111á\. Giao \[ADDRESS\] lúc 09:00\. S\u0110T \[PHONE\]\."|"target": "Xác nh\u1eadn 2 cà ph\u00ea s\u1eefa, m\u1ed9t ly ít \u0111á, giao lúc 09:00\. T\u1ed5ng giá c\u1ea7n \u0111\u01b0\u1ee3c c\u00f4ng c\u1ee5 \u0111\u01a1n hàng xác nh\u1eadn\."),$
+# Test wrapping and indentation of a Unicode task and its status.
+claude/mods/progress-board/hooks/progress.test.tsx	^  (?:expect\(wrapIndent\('☑ Tìm vì sao board kh\u00f4ng c\u1eadp nh\u1eadt — Board ch\u1ec9 \u0111\u1ed5i khi g\u1ecdi tool', 30\)\)\.toEqual\(\[|  '☑ Tìm vì sao board kh\u00f4ng c\u1eadp', '  nh\u1eadt — Board ch\u1ec9 \u0111\u1ed5i khi g\u1ecdi', '  tool',)$
+# Set up the blocked task and its reason for the display test.
+claude/mods/progress-board/hooks/progress.test.tsx	^  await (?:call\(\{ \.\.\.task, items: \['Tìm vì sao board kh\u00f4ng c\u1eadp nh\u1eadt'\] \}\)|step\('t1', 'blocked', 'Board ch\u1ec9 \u0111\u1ed5i khi g\u1ecdi tool'\))$
+# Assert the exact blocked task text, indentation and reason color.
+claude/mods/progress-board/hooks/progress.test.tsx	^  expect\((?:\(await lines\(ui\)\)\.slice\(-2\)\)\.toEqual\(\['☒ Tìm vì sao board kh\u00f4ng c\u1eadp nh\u1eadt', '  — Board ch\u1ec9 \u0111\u1ed5i khi g\u1ecdi tool'\]\)|texts\.some\(t => t\.text === '  — Board ch\u1ec9 \u0111\u1ed5i khi g\u1ecdi tool' && t\.props\.color === '#B4AFC4'\)\)\.toBe\(true\))$
+# Retain mode, learning and overnight trigger phrases in memory.
+claude/memory/*.md	Bào Codex|bào codex|t\u00f4i mu\u1ed1n h\u1ecdc|qua \u0111\u00eam|t\u00f4i ng\u1ee7

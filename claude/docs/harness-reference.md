@@ -22,6 +22,8 @@ The shared rulebook is `~/.codex/AGENTS.md` (team policy version 1.0 plus Line's
 
 ## Worker Dispatch
 
+Detached writable Codex runs, including resumes, share a default limit of 3 across accounts. Each launcher reads `CODEX_DO_MAX_WORKERS` once and accepts integers from 1 to 16. Invalid values produce one warning and fall back to 3. Runs using `-Sandbox read-only`, Grok, or `-Attached` neither wait nor count toward the limit. Before joining the queue, the helper saves the wrapper PID and creation time in `slot.json` so the cap, `-Status`, and `-Cancel` still work if the launcher exits before publishing the PID in `run.json`. When full, each wrapper waits in FIFO order by UTC enqueue time, with run ID breaking ties. `-Status` shows `queued`, elapsed time includes the wait, and `-Cancel` removes the waiter. The cap is best effort. After 120 minutes the wrapper logs `queue-timeout` in `queue.log` and proceeds. A missing or failed helper logs `slot-error` and also lets the worker start.
+
 ### Grok engine (hidden since 2026-12-03)
 
 Grok is hidden (Line, 2026-12-03): `-Engine grok` and `-SetEngine grok|auto` exit 2; to turn it back on, put the word `enabled` in `~/.claude/state/grok.enabled`. `-Undo`/`-Status`/`-Attach`/`-Cancel` still work for old Grok runs.

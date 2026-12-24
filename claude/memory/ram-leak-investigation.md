@@ -1,6 +1,6 @@
 ---
 name: ram-leak-investigation
-description: "ĐÃ ĐÓNG ÁN 2026-08-19 - zombie process leak do driver AMD 780M đời 2023; fix bằng Adrenalin 26.7.1; còn việc: khôi phục OEM drivers + Vanguard, hạ cap Docker"
+description: "CASE CLOSED 2026-08-19 - The 2023 AMD 780M driver caused a zombie process leak. Adrenalin 26.7.1 fixed it. Remaining work includes restoring OEM drivers and Vanguard and lowering the Docker cap."
 metadata: 
   node_type: memory
   type: project
@@ -8,25 +8,25 @@ metadata:
   modified: 2026-08-19T15:36:09.356Z
 ---
 
-KẾT LUẬN (2026-08-19, ĐÓNG ÁN): thủ phạm là driver AMD Radeon 780M v31.0.14005.22001 (2023-11-08 — bản mới nhất Lenovo Vantage có, Lenovo ngừng cập nhật). Fix: cài AMD Adrenalin 26.7.1 trực tiếp từ amd.com → driver 32.0.31035.1003 (2026-07-24) → leak-check: frees bám allocs (699/442 → 778/486). Case Framework Community xác nhận AMD Adrenalin đời 2023 gây đúng lỗi này. BÀI HỌC: driver AMD iGPU trên máy Lenovo phải lấy từ amd.com, Vantage không đủ.
-KHÔI PHỤC XONG (2026-08-19): rollback OEM drivers + vgk start=system đã chạy, verified (Nahimic ×3 + FBNetFilter = Manual, pwdrvio = Boot, vgk = System). Tất cả kích hoạt lại ở lần reboot kế. Lưu ý nhỏ: pwdrvio (MiniTool sót) đã về Boot-start — vô hại với leak nhưng có thể disable vĩnh viễn nếu muốn dọn.
-VIỆC CÒN LẠI: DockerRamTrack còn chạy — sau vài ngày có data lúc tải nặng thì hạ cap .wslconfig theo report (`docker-ram-track.ps1 -Report`) rồi gỡ task (`Unregister-ScheduledTask -TaskName DockerRamTrack -Confirm:$false`).
+CONCLUSION (2026-08-19, CASE CLOSED). The cause was AMD Radeon 780M driver v31.0.14005.22001 (2023-11-08). This was the latest version in Lenovo Vantage. Lenovo stopped updating it. Installing AMD Adrenalin 26.7.1 directly from amd.com gave driver 32.0.31035.1003 (2026-07-24). In leak-check, frees tracked allocs (699/442 → 778/486). A Framework Community case confirmed that the 2023 AMD Adrenalin driver caused this exact issue. For Lenovo machines, get AMD iGPU drivers from amd.com. Vantage alone is insufficient.
+RESTORE COMPLETE (2026-08-19). Ran and verified the OEM driver rollback and vgk start=system (Nahimic ×3 + FBNetFilter = Manual, pwdrvio = Boot, vgk = System). All take effect again at the next reboot. The pwdrvio driver (left over from MiniTool) is back to Boot-start. It does not affect the leak. You can disable it permanently for cleanup.
+REMAINING WORK. DockerRamTrack is still running. After a few days of heavy-load data, use the report (`docker-ram-track.ps1 -Report`) to lower the .wslconfig cap. Then remove the task (`Unregister-ScheduledTask -TaskName DockerRamTrack -Confirm:$false`).
 
---- Chi tiết điều tra ---
-RAM investigation trên máy Line (Lenovo 82Y9 Legion Slim 5, 16GB, Win11 25H2 build 26200):
+--- Investigation details ---
+RAM investigation on Line's machine (Lenovo 82Y9 Legion Slim 5, 16GB, Win11 25H2 build 26200):
 
-- Triệu chứng: RAM full dù chỉ mở Docker + 1 Claude session. Nonpaged Pool 1.6GB, Page Table 1.9GB.
-- Poolmon (2026-08-19): tag `Proc` = 102,311 process objects leaked (366MB), `MiP2` khớp 102,312, `Toke` 110k (205MB). Frees đứng ở 7 → MỌI process chết đều thành zombie (kernel driver giữ reference, không phải user-mode handle — tổng handle toàn máy chỉ 148k).
-- Test xác nhận leak sống: spawn 20 cmd → allocs tăng, frees không đổi.
-- Nghi phạm #1: Riot Vanguard `vgk.sys` (boot-start, StartMode=System, luôn chạy). Nghi phụ: Nahimic driver (DDK 10.0.10011 cổ), hoặc bug của bản preview 26200. Case tương tự trên MS Q&A: ASUS Armoury Crate gây đúng leak Proc tag này.
-- Test theo round (Line chơi game lúc code nên Vanguard để cuối). Poolmon x64: `C:\Program Files (x86)\Windows Kits\10\Tools\10.0.28000.0\x64\poolmon.exe` (bản arm64 cùng thư mục không chạy được; poolmon KHÔNG cần admin). LƯU Ý: `poolmon -n file` APPEND vào file — phải xóa file cũ hoặc lấy match cuối.
-- Round A (2026-08-19, XONG): stop NahimicService + LenovoVantageService + LenovoFnAndFunctionKeys rồi spawn 20 process → allocs +176, frees +0 → user-mode OEM services TRẮNG ÁN.
-- Round A2 (2026-08-19, XONG): tắt hẳn Docker Desktop + `wsl --shutdown` (vmmemWSL chết) → spawn 20 → allocs +87, frees +0 → Docker/WSL TRẮNG ÁN. Docker tự khởi động lại sau đó.
-- Round B (2026-08-19, XONG): 5 driver OEM disabled (verified StartMode=Disabled State=Stopped sau reboot) → leak-check: fresh boot Allocs=579 Frees=1, spawn 20 → +53/+0 → OEM kernel drivers TRẮNG ÁN. Còn 2 nghi phạm: Vanguard (round C) và Windows preview 26200 (round D). Driver OEM vẫn đang disabled — khôi phục bằng rollback script khi kết thúc điều tra.
-- Round C (2026-08-19, XONG): vgk Disabled/Stopped (verified), fresh boot 3 phút → leak-check 558→644 allocs, frees=1 đứng yên → VANGUARD TRẮNG ÁN.
-- NGHI PHẠM CHÍNH HIỆN TẠI: driver AMD Radeon 780M v31.0.14005.22001 ngày 2023-11-08 (3 năm tuổi; NVIDIA thì mới 2026-07). Case Framework Community y hệt: zombie ~100k process, thủ phạm AMD Adrenalin driver đời 2023, fix bằng đổi version. Tag DAL3 (AMD DAL) từng chiếm 112MB nonpaged. KẾ HOẠCH: Line update driver AMD 780M (Lenovo Vantage System Update hoặc AMD Adrenalin) → leak-check lại. Nếu hết → đóng án, chạy leak-roundB-rollback.ps1 (admin) + `sc.exe config vgk start= system` + 1 reboot gộp để trả Nahimic/FBNetFilter/pwdrvio/Vanguard về nguyên trạng.
-- Trạng thái tạm thời đang tắt (cần khôi phục khi đóng án): 5 driver OEM (round B) + Vanguard (round C).
-- Round B (thông tin scripts): boot-disable 5 driver OEM (Nahimic_Mirroring, NahimicBTLink, NahimicXVAD, FBNetFilter, pwdrvio) + reboot + đo lại. Scripts trong `~/.claude/bin/`: `leak-roundB-disable.ps1` (admin), `leak-check.ps1` (đo, không cần admin), `leak-roundB-rollback.ps1` (khôi phục từ `~/.claude/logs/roundB-backup.txt`). Kết quả "VAN LEAK" → round C: test Vanguard (`sc config vgk start= disabled` + reboot; bật lại `start= system`; Vanguard bắt buộc reboot mới chơi game được). Vẫn leak sau round C → nghi bug Windows preview 26200 → update build / Feedback Hub.
-- Phiên Claude không chạy elevated — mọi lệnh sc/Stop-Service phải để Line chạy trong PowerShell admin.
-- Docker KHÔNG leak: VM dùng thật ~880MB, containers ~85MB, cap 2GB trong .wslconfig. Tracker: task `DockerRamTrack` + script [[docker-ram-track]] `~/.claude/bin/docker-ram-track.ps1` (đã vá bug [int] overflow → [long]), log `~/.claude/logs/docker-ram.csv`, report mode gợi ý hạ cap ~1536MB sau khi có data lúc tải nặng.
-- Wi-Fi RZ616/MT7922 driver 25.40.2.579: từng nghi nhưng đã loại; cập nhật qua Lenovo Vantage vẫn nên làm.
+- RAM was full with only Docker and 1 Claude session open. Nonpaged Pool 1.6GB, Page Table 1.9GB.
+- Poolmon (2026-08-19) showed 102,311 leaked process objects (366MB) under tag `Proc`. `MiP2` matched at 102,312. `Toke` was 110k (205MB). Frees stayed at 7. EVERY process became a zombie on exit. A kernel driver held a reference. User-mode handles could not explain it because the whole machine had only 148k handles.
+- A live test confirmed the leak. Starting 20 cmd processes raised allocs but left frees unchanged.
+- Suspect #1 was Riot Vanguard `vgk.sys` (boot-start, StartMode=System, always running). Other suspects were the Nahimic driver (old DDK 10.0.10011) and a bug in preview build 26200. In a similar case on MS Q&A, ASUS Armoury Crate caused this exact Proc tag leak.
+- Test in rounds. Leave Vanguard until last because Line plays games while coding. Use Poolmon x64 at `C:\Program Files (x86)\Windows Kits\10\Tools\10.0.28000.0\x64\poolmon.exe`. The arm64 version in the same directory does not run. Poolmon does NOT require admin rights. `poolmon -n file` APPENDS to the file. Delete the old file or take the last match.
+- Round A (2026-08-19, DONE). Stopped NahimicService + LenovoVantageService + LenovoFnAndFunctionKeys and started 20 processes. Allocs +176, frees +0. Ruled out user-mode OEM services.
+- Round A2 (2026-08-19, DONE). Exited Docker Desktop completely and ran `wsl --shutdown` (vmmemWSL exited). Started 20 processes. Allocs +87, frees +0. Ruled out Docker/WSL. Docker restarted on its own afterward.
+- Round B (2026-08-19, DONE). Disabled 5 OEM drivers (verified StartMode=Disabled State=Stopped after reboot). On a fresh boot leak-check showed Allocs=579 Frees=1. Starting 20 processes gave +53/+0. Ruled out OEM kernel drivers. The 2 remaining suspects were Vanguard (round C) and Windows preview 26200 (round D). The OEM drivers are still disabled. Restore them with the rollback script when the investigation ends.
+- Round C (2026-08-19, DONE). Verified vgk Disabled/Stopped. At 3 minutes after a fresh boot, leak-check showed allocs rising from 558 to 644 while frees=1 stayed fixed. Ruled out VANGUARD.
+- CURRENT MAIN SUSPECT. AMD Radeon 780M driver v31.0.14005.22001 dated 2023-11-08 (3 years old, while the NVIDIA driver is recent, 2026-07). An identical Framework Community case had ~100k zombie processes. A 2023 AMD Adrenalin driver caused it. Changing versions fixed it. Tag DAL3 (AMD DAL) once used 112MB of nonpaged memory. PLAN. Line updates the AMD 780M driver (Lenovo Vantage System Update or AMD Adrenalin). Run leak-check again. If the leak stops, close the case. Run leak-roundB-rollback.ps1 (admin) + `sc.exe config vgk start= system`. Use 1 reboot for both to restore Nahimic/FBNetFilter/pwdrvio/Vanguard to their original state.
+- The 5 OEM drivers (round B) and Vanguard (round C) are temporarily disabled. Restore them when the case closes.
+- Round B (script details). Disable 5 OEM drivers at boot (Nahimic_Mirroring, NahimicBTLink, NahimicXVAD, FBNetFilter, pwdrvio). Reboot and measure again. Scripts in `~/.claude/bin/` include `leak-roundB-disable.ps1` (admin), `leak-check.ps1` (measure, no admin needed) and `leak-roundB-rollback.ps1` (restore from `~/.claude/logs/roundB-backup.txt`). If the result is "STILL LEAKING", test Vanguard in round C (`sc config vgk start= disabled` + reboot, re-enable with `start= system`, Vanguard requires a reboot before you can play). If the leak persists after round C, suspect a Windows preview 26200 bug. Update the build or use Feedback Hub.
+- The Claude session lacks elevated rights. Line must run all sc/Stop-Service commands in an admin PowerShell.
+- Docker does NOT leak. Actual VM usage is ~880MB, containers ~85MB, with a 2GB cap in .wslconfig. The tracker uses task `DockerRamTrack` and script [[docker-ram-track]] `~/.claude/bin/docker-ram-track.ps1` (fixed [int] overflow by switching to [long]). It logs to `~/.claude/logs/docker-ram.csv`. Report mode suggests lowering the cap to ~1536MB once heavy-load data is available.
+- Ruled out the earlier suspect, Wi-Fi RZ616/MT7922 driver 25.40.2.579. Updating it through Lenovo Vantage is still advisable.

@@ -1,6 +1,6 @@
 ---
 name: overnight-zombie-fix
-description: "4/12 Line: 2 phiên chạy qua đêm thành zombie 4-6 giờ; nguyên nhân + cơ chế chống (overnight.on, overnight-guard hook, wait-runs.ps1)"
+description: "4/12 Line: 2 overnight sessions became zombies for 4-6 hours. Causes and prevention (overnight.on, overnight-guard hook, wait-runs.ps1)."
 metadata:
   node_type: memory
   type: feedback
@@ -8,11 +8,11 @@ metadata:
   modified: 2026-12-05T11:33:51.617Z
 ---
 
-Đêm 3-4/12/2026 hai phiên Claude đứng im nhiều giờ trong khi Line ngủ (Line: "2 session của tôi trở thành zombie và chạy 3 4 tiếng luôn, phí quá").
-- ea625a11 đứng 02:28-08:11: gọi AskUserQuestion khi Line ngủ, hộp hỏi chặn cả phiên (thông báo run xong bị xếp hàng sau nó).
-- 82b631d0 đứng 03:22-08:11: watcher `powershell -File watch-runs.ps1 -Runs a,b` nhận "a,b" là MỘT chuỗi nên lặp mãi; không có giới hạn thời gian.
+On the night of 3-4/12/2026, two Claude sessions stalled for hours while Line slept. Line: "My 2 sessions turned into zombies and kept running for 3 or 4 hours. What a waste."
+- ea625a11 stalled from 02:28 to 08:11. It called AskUserQuestion while Line slept. The dialog blocked the whole session. Run completion notifications queued behind it.
+- 82b631d0 stalled from 03:22 to 08:11. The watcher `powershell -File watch-runs.ps1 -Runs a,b` received "a,b" as ONE string, so it looped forever. It had no time limit.
 
-**Why:** chạy qua đêm chỉ có giá trị khi phiên luôn tự thức dậy; một phiên chờ vô hạn phí cả đêm.
-Từ 5/12/2026 (Line chọn): watchdog LUÔN BẬT, không chỉ qua đêm. Hook session-registry ghi mỗi phiên; phiên chết không qua SessionEnd (RAM khi chạy CI ~15 phút) được mở lại trong Windows Terminal bằng `--resume` + lời nhắc làm tiếp; đóng cửa sổ (X) có chạy SessionEnd nên không bị mở lại (đã thử thật cả conhost lẫn WT). Tắt: `~/.claude/state/watchdog.off`. Không chặn theo RAM (Line chọn mở ngay, thử lại mỗi ~10 phút).
+**Why:** Overnight work is useful only if the session always wakes up on its own. An indefinite wait wastes the whole night.
+At Line's request, the watchdog has been ALWAYS ON since 5/12/2026, including during the day. The session-registry hook records each session. If a session dies without SessionEnd (RAM during a CI run of ~15 minutes), the watchdog reopens it in Windows Terminal with `--resume` and a prompt to continue. Closing the window (X) runs SessionEnd, so the watchdog leaves it closed (tested in both conhost and WT). To disable it, use `~/.claude/state/watchdog.off`. Do not block on RAM. Line chose to reopen immediately and retry every ~10 minutes.
 
-**How to apply:** khi Line để máy chạy qua đêm: ghi `~/.claude/state/overnight.on` (giờ kết thúc ISO); task watchdog đã luôn bật; chờ run CHỈ bằng `bin/wait-runs.ps1 -Runs "id1,id2" -MaxMin 40` chạy nền; không bao giờ hỏi Line bằng hộp thoại khi Line ngủ (hook `overnight-guard.ps1` chặn) - chọn phương án đề xuất và ghi vào báo cáo sáng. Xóa flag khi Line quay lại (task vẫn bật). Xem [[bao-codex-mode]], [[background-task-keepalive]].
+**How to apply:** When Line leaves the machine running overnight, write the ISO end time to `~/.claude/state/overnight.on`. The watchdog task is already always on. Wait for runs ONLY with `bin/wait-runs.ps1 -Runs "id1,id2" -MaxMin 40` in the background. Never open a question dialog while Line sleeps (the `overnight-guard.ps1` hook blocks it). Choose the recommended option and record it in the morning report. Delete the flag when Line returns. Leave the task on. See [[bao-codex-mode]], [[background-task-keepalive]].

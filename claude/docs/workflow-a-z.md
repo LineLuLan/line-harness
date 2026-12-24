@@ -1,85 +1,85 @@
-# Workflow A đến Z trên máy Line
+# Workflow A to Z on Line's machine
 
-Cập nhật 2026-12-24. Standard-A dùng `gpt-6.2-sol` high. Standard-B, Important và Critical dùng `gpt-6.3-astra` high. Khi khám phá, Sol high tìm thông tin trước. Astra xhigh tổng hợp sau. Luna không còn làm worker. Astra đọc trước packet Important và Critical ở chế độ chỉ đọc. Opus 5.5 high kiểm chứng ở lớp 3 cho mọi tier.
+Updated 2026-12-24. Standard-A uses `gpt-6.2-sol` high. Standard-B, Important and Critical use `gpt-6.3-astra` high. During exploration, Sol high gathers information first. Astra xhigh then combines the findings. Luna no longer serves as a worker. Astra reads Important and Critical packets in read-only mode before dispatch. Opus 5.5 high verifies every tier at layer 3.
 
-Bản tóm tắt này dựa trên `~/.codex/AGENTS.md` và `~/.claude/CLAUDE.md`. Quy tắc chung của nhóm nằm trong bản 1.0 và phụ lục mục 15.
+This summary draws on `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`. Version 1.0 and the addendum in section 15 contain the shared team rules.
 
-## Vai trò
+## Roles
 
-| Vai | Ai | Model | Làm gì |
+| Role | Who | Model | Responsibilities |
 | --- | --- | --- | --- |
-| Line | người | - | Ra ý định, quyết định fork, duyệt tier Critical, ra lệnh commit và push |
-| Supervisor | Claude Code | Opus 5.5 high | Làm rõ yêu cầu, chia việc và viết packet. Đọc kết quả kiểm tra và quyết định khi nào áp dụng thay đổi. |
-| Worker | Codex CLI | Skip và Standard-A dùng `gpt-6.2-sol` high. Standard-B, Important và Critical dùng `gpt-6.3-astra` high. Nếu high thất bại, thử Astra xhigh một lần. Nếu vẫn thất bại, lập lại kế hoạch. | Viết mã trong sandbox và tự kiểm tra. Trả diff và kết quả VALIDATE. |
-| Khám phá | Codex CLI | `gpt-6.2-sol` high rồi `gpt-6.3-astra` xhigh | Sol tìm thông tin. Astra tổng hợp bằng chứng từ nhiều module. |
-| Đọc trước packet | Codex CLI | `gpt-6.3-astra` high | Đọc packet Important và Critical ở chế độ chỉ đọc trước khi giao việc. |
-| Lớp 1, cổng máy móc | Script `codex-review.ps1` | Không có model | Typecheck, lint, quét secret, quét console.log. Chạy trước mọi review |
-| Lớp 2, kiểm tra diff | Codex CLI, phiên mới | `gpt-6.3-astra` high | Đối chiếu diff với từng tiêu chí. Bắt buộc với Important và Critical. Có thể dùng cho Standard khi diff vượt khoảng 150 dòng. |
-| Lớp 2, kiểm tra bổ sung | Claude subagent, phiên mới | Fable 5.2 high | Với Important, chỉ kiểm tra khi Astra trả FAIL hoặc UNKNOWN. Với Critical, kiểm tra diff cuối một lần sau khi Astra trả PASS. |
-| Lớp 3, supervisor kiểm chứng | Claude Code | Opus 5.5 high | Đối chiếu từng tiêu chí với diff. Chạy lại VALIDATE và chạy thử thay đổi trên thực tế ở mọi tier. |
+| Line | Human | - | States the intent, chooses between alternatives, approves the Critical tier and gives commit and push orders. |
+| Supervisor | Claude Code | Opus 5.5 high | Clarifies requirements, divides the work and writes the packet. Reads check results and decides when to apply changes. |
+| Worker | Codex CLI | Skip and Standard-A use `gpt-6.2-sol` high. Standard-B, Important and Critical use `gpt-6.3-astra` high. If high fails, try Astra xhigh once. If that fails, revise the plan. | Writes code in the sandbox and checks it. Returns the diff and VALIDATE results. |
+| Exploration | Codex CLI | `gpt-6.2-sol` high then `gpt-6.3-astra` xhigh | Sol gathers information. Astra combines evidence from multiple modules. |
+| Packet pre-read | Codex CLI | `gpt-6.3-astra` high | Reads Important and Critical packets in read-only mode before dispatch. |
+| Layer 1, automated gates | `codex-review.ps1` script | No model | Runs typecheck and lint. Scans for secrets and console.log. Runs before every review. |
+| Layer 2, diff review | Codex CLI, fresh session | `gpt-6.3-astra` high | Checks the diff against each criterion. Required for Important and Critical. Optional for Standard when the diff exceeds about 150 lines. |
+| Layer 2, additional review | Claude subagent, fresh session | Fable 5.2 high | For Important, reviews only if Astra returns FAIL or UNKNOWN. For Critical, reviews the final diff once after Astra returns PASS. |
+| Layer 3, supervisor verification | Claude Code | Opus 5.5 high | Checks each criterion against the diff. Reruns VALIDATE and tests the actual change at every tier. |
 
-## Các bước
+## Steps
 
-1. Nhận yêu cầu. Supervisor xác nhận thư mục và project, đọc `AGENTS.md` gần nhất và `.handoff/` mới nhất, route qua `team-router`. Việc TwoHearts đi qua `twohearts-engineering-standards` trước.
-2. Interview khi có fork thật, việc lớn, hoặc hai cách đọc. 2 đến 4 câu, mỗi câu có lựa chọn, lựa chọn khuyên dùng đứng đầu. Việc rõ và nhỏ thì bỏ qua bước này.
-3. Chọn tier Skip, Standard-A, Standard-B, Important hoặc Critical. Tier quyết định các lớp kiểm tra và yêu cầu phê duyệt.
-4. Chạy `bin/packet-pitfalls.ps1 -Tier <tier> -Type <type> -Dir <repo>`. Viết packet theo mẫu ở mục 4. Ghi `TYPE:` ở đầu packet và dán khối `KNOWN PITFALLS:` vào packet. Với Important và Critical, thêm `ORACLE:` và `SAFETY FACT:`. Supervisor đưa dữ kiện bên ngoài vào packet vì worker không có MCP.
-5. Với Important và Critical, cho Astra đọc trước packet bằng `codex-do.ps1 -Sandbox read-only -Model gpt-6.3-astra`. In toàn bộ packet trước khi gọi worker.
-6. Gọi worker. Việc một lần: `codex-do.ps1 -Dir <repo> -SpecFile <packet>`. Việc dài: plugin `codex-rescue` chạy nền, theo dõi `.job.updatedAt`. Worker chỉ ghi trong `-Dir`. Home directory thì worker làm trong bản chép ở scratchpad, supervisor chép về sau khi kiểm chứng.
-7. Worker tự chạy VALIDATE và trả diff cộng kết quả. STOP RULES bắt worker dừng và báo khi thiếu tiền đề, mơ hồ, hoặc chỉ còn cách hack.
-8. Chạy lớp 1 và lớp 2 theo bảng dưới đây. Worker không tự duyệt thay đổi của mình.
-9. Ở lớp 3, supervisor đối chiếu diff với từng dòng trong SUCCESS CRITERIA. Supervisor tự chạy lại VALIDATE và chạy thử thay đổi ít nhất một lần. Không giao lớp này cho Codex.
+1. Receive the request. The supervisor confirms the directory and project. Read the nearest `AGENTS.md` and the latest handoff in `.handoff/`. Route through `team-router`. For TwoHearts work, start with `twohearts-engineering-standards`.
+2. Interview Line when there is a real choice, a large task or two possible interpretations. Ask 2 to 4 questions. Give options for each question, with the recommended option first. Skip this step for small, clear tasks.
+3. Choose a tier from Skip, Standard-A, Standard-B, Important or Critical. The tier determines the review layers and approval requirements.
+4. Run `bin/packet-pitfalls.ps1 -Tier <tier> -Type <type> -Dir <repo>`. Write the packet using the template in section 4. Put `TYPE:` at the top and paste the `KNOWN PITFALLS:` block into the packet. For Important and Critical, add `ORACLE:` and `SAFETY FACT:`. The supervisor includes external facts in the packet because the worker has no MCP.
+5. For Important and Critical, have Astra read the packet first with `codex-do.ps1 -Sandbox read-only -Model gpt-6.3-astra`. Print the full packet before calling the worker.
+6. Call the worker. For a one-time task, use `codex-do.ps1 -Dir <repo> -SpecFile <packet>`. For long tasks, run the `codex-rescue` plugin in the background and monitor `.job.updatedAt`. The worker writes only inside `-Dir`. For home directory work, the worker edits a copy in the scratchpad. The supervisor copies it back after verification.
+7. The worker runs VALIDATE and returns the diff and results. STOP RULES require the worker to stop and report if a prerequisite is missing, a requirement is unclear or the only option is a hack.
+8. Run layers 1 and 2 according to the table below. The worker cannot approve its own changes.
+9. At layer 3, the supervisor checks the diff against each line in SUCCESS CRITERIA. The supervisor personally reruns VALIDATE and tests the actual change at least once. Do not delegate this layer to Codex.
 
-| Tier | Điều kiện | Viết code | Lớp 1 cổng máy móc | Lớp 2 review session mới | Lớp 3 supervisor | Line |
+| Tier | Criteria | Code writer | Layer 1 automated gates | Layer 2 review in a fresh session | Layer 3 supervisor | Line |
 | --- | --- | --- | --- | --- | --- | --- |
-| Skip | dưới 20 dòng, cấu hình, lỗi gõ, đổi tên, tài liệu | Sol high hoặc supervisor | không | không | Opus 5.5 high | không |
-| Standard-A | 1 đến 2 file, VALIDATE chạy được, logic một nhánh, packet có ví dụ đầu vào và đầu ra | Sol high | có, `codex-review.ps1 -SkipModel` | Tùy chọn khi diff vượt khoảng 150 dòng. Ghi lý do vào sổ theo dõi. | Opus 5.5 high | không |
-| Standard-B | từ 3 file, chuỗi lệnh dài, phải tự tìm ngữ cảnh trong repo, VALIDATE mơ hồ, hoặc Sol từng STOP hay FAIL ở việc tương tự | Astra high | có, `-SkipModel` | như Standard-A | Opus 5.5 high | không |
-| Important | nhiều file, hợp đồng API, module dùng chung | Astra high | có | Bắt buộc dùng Astra high trong phiên mới. Chỉ gọi Fable 5.2 khi Astra trả FAIL hoặc UNKNOWN. | Opus 5.5 high | không |
-| Critical | bảo mật, thanh toán, xác thực, chuyển đổi dữ liệu | Astra high | có | Astra high kiểm tra thiết kế, mã và mọi lần sửa. Sau khi Astra trả PASS, Fable 5.2 kiểm tra diff cuối một lần. | Opus 5.5 high | duyệt bằng văn bản |
+| Skip | Under 20 lines, configuration, typos, renames, docs | Sol high or supervisor | No | No | Opus 5.5 high | No |
+| Standard-A | 1 to 2 files, runnable VALIDATE, single-branch logic, packet with input and output examples | Sol high | Yes, `codex-review.ps1 -SkipModel` | Optional when the diff exceeds about 150 lines. Record the reason in the ledger. | Opus 5.5 high | No |
+| Standard-B | 3 or more files, long command chains, need to find context in the repo, unclear VALIDATE or a previous Sol STOP or FAIL on similar work | Astra high | Yes, `-SkipModel` | Same as Standard-A | Opus 5.5 high | No |
+| Important | Multiple files, API contracts, shared modules | Astra high | Yes | Astra high must review in a fresh session. Call Fable 5.2 only if Astra returns FAIL or UNKNOWN. | Opus 5.5 high | No |
+| Critical | Security, payments, authentication, data migration | Astra high | Yes | Astra high reviews the design, code and every fix. After Astra returns PASS, Fable 5.2 reviews the final diff once. | Opus 5.5 high | Written approval |
 
-   Lớp 1 chạy tsc, lint và quét diff theo mẫu. Ở Standard, Sol hoặc Astra viết mã. Opus kiểm chứng ở lớp 3. Ghi tier con và lý do vào đầu packet.
+   Layer 1 runs tsc and lint and scans the diff for patterns. At Standard, Sol or Astra writes the code. Opus verifies it at layer 3. Put the sub-tier and the reason at the top of the packet.
 
-10. Sau lần FAIL đầu tiên có lỗi P0 hoặc P1, viết giả định của cách sửa trong một câu. Kiểm tra giả định trước khi viết packet sửa lỗi. Khi cần sửa, quay lại bước 6 rồi kiểm tra trong phiên mới. Dừng và báo Line sau hai lần FAIL ở Important hoặc Critical. Với Standard, dừng sau ba lần FAIL. Không tính lượt chỉ có lỗi P2 hoặc P3.
-11. Ship: supervisor chép file vào chỗ thật, chạy kiểm tra cuối, báo cáo theo Completion Contract §14 với nhãn Verified, Static review only, hoặc Not verified. Không commit, không push, trừ khi Line ra lệnh đích danh.
-12. Learn: ghi memory cho điều không suy ra được từ code, cập nhật handoff khi gần hết context hoặc kết thúc phiên. Ghi một dòng vào `~/.claude/state/review-ledger.log`: ngày, tier, lớp 2 có chạy không, số lỗi từng lớp bắt được. Sau 20 dòng, tổng kết và chỉnh tier bằng số.
+10. After the first FAIL with a P0 or P1 issue, state the assumption behind the proposed fix in one sentence. Test it before writing the fix packet. If a fix is necessary, return to step 6 and then review in a fresh session. Stop and report to Line after two FAILs at Important or Critical. At Standard, stop after three FAILs. Exclude rounds with only P2 or P3 issues.
+11. Ship. The supervisor copies the files to their live locations and runs the final checks. Report under Completion Contract §14 using Verified, Static review only or Not verified. Do not commit or push unless Line orders that exact action.
+12. Learn. Use memory to record facts you cannot infer from the code. Update the handoff when context runs low or the session ends. Add one line to `~/.claude/state/review-ledger.log` with the date, tier, whether layer 2 ran and the defect count for each layer. After 20 entries, summarize the results and use the numbers to adjust the tiers.
 
 ## Context window
 
-- Statusline ghi phần trăm context của phiên ra file cache mỗi lần vẽ.
-- Hook `context-guard.ps1` đọc file đó ở mỗi lượt Line gửi tin; dưới 85% im lặng.
-- Từ 85% supervisor tự cập nhật file handoff mới nhất trong im lặng và tiếp tục làm việc; compaction xử lý phiên dài.
-- Delegation giữ output worker ngoài context supervisor: worker tiêu 82.000 token, supervisor chỉ nhận 40 đến 60 dòng cuối.
+- Each time the statusline renders, it writes the session’s context usage percentage to a cache file.
+- The `context-guard.ps1` hook reads that file each time Line sends a message. It stays silent below 85%.
+- At 85% or above, the supervisor silently updates the latest handoff file and keeps working. Compaction handles long sessions.
+- Delegation keeps worker output out of the supervisor’s context. The worker uses 82,000 tokens. The supervisor receives only the last 40 to 60 lines.
 
-## Cửa an toàn
+## Safety gates
 
-- Không đụng DB production, auth, payment, secrets, deploy, GitHub write lớn nếu Line không yêu cầu bằng chữ.
-- Không đọc giá trị secret. Chỉ kiểm tra tên biến có tồn tại.
-- Song song hai worker chỉ khi phạm vi file hoàn toàn rời nhau.
-- Job không cập nhật timestamp 5 phút là zombie. Job chậm nhưng còn nhịp thì để chạy.
+- Get Line’s written request before working on the production DB, authentication, payments, secrets or deployments, or making high-impact GitHub writes.
+- Do not read secret values. Check only whether the variable name exists.
+- Run two workers in parallel only if their file scopes have no overlap.
+- A job is a zombie if its timestamp has not changed for 5 minutes. Let a slow job run while its timestamp keeps changing.
 
-## Hiệu quả, số đo được
+## Measured performance
 
-| Số | Giá trị | Nguồn |
+| Metric | Value | Source |
 | --- | --- | --- |
-| Khởi động worker lean so với có MCP | 12.6 giây so với 48.7 giây | đo 2026-08-01 |
-| Một lượt lớp 2, diff nhỏ | 17.713 token Codex, 8 đến 13 giây | đo 2026-09-08 |
-| Lớp 1 ở Standard | vài giây, 0 token | đo 2026-09-08 |
-| Hook context | dưới 300 ms mỗi lượt | đo 2026-09-08 |
-| Task statusline hôm nay | worker 54k token, một lượt, supervisor kiểm chứng đạt 5/5 tiêu chí | 2026-09-07 |
-| Task codex-review.ps1 | worker 82k token, một lượt code, supervisor vá 2 chỗ parse verdict sau khi thử thật | 2026-09-08 |
-| Mục tiêu tỷ lệ việc | supervisor 30, worker 70 | AGENTS.md §1 |
+| Worker startup without MCP vs with MCP | 12.6 seconds vs 48.7 seconds | Measured 2026-08-01 |
+| One layer 2 review of a small diff | 17,713 Codex tokens, 8 to 13 seconds | Measured 2026-09-08 |
+| Layer 1 at Standard | A few seconds, 0 tokens | Measured 2026-09-08 |
+| Context hook | Under 300 ms per turn | Measured 2026-09-08 |
+| Today’s statusline task | Worker used 54k tokens in one turn. Supervisor verified 5/5 criteria. | 2026-09-07 |
+| codex-review.ps1 task | Worker used 82k tokens in one coding turn. Supervisor fixed 2 verdict parsing issues after a live test. | 2026-09-08 |
+| Target work split | Supervisor 30, worker 70 | AGENTS.md §1 |
 
-Ledger 3 task đầu (7 đến 8/9): lớp 3 bắt 2 lỗi, lớp 1 và lớp 2 bắt 0. Hạn mức Codex: Astra ăn 6,5 điểm mỗi triệu token so với Sol 5,1; sáng 8/9 lên 13,5 sau khi OpenAI reset cửa sổ, nên Line rút Astra về chỉ Critical. Chưa đo: tỷ lệ FAIL, số lần làm lại, lỗi lọt production. Ledger ghi tiếp từ giờ.
+For the first 3 tasks in the ledger (7 to 8/9), layer 3 caught 2 defects. Layers 1 and 2 caught 0. Astra used 6.5 Codex quota points per million tokens compared with 5.1 for Sol. On the morning of 8/9, Astra rose to 13.5 after OpenAI reset the window. Line then restricted Astra to Critical. The FAIL rate, rework count and defects that reached production remain unmeasured. Continue recording results in the ledger from now on.
 
-## Đây có phải harness do Line tự dựng không
+## Did Line build this harness?
 
-Có. Nền là hai sản phẩm có sẵn: Claude Code và Codex CLI. Mọi thứ nối chúng thành một quy trình là do Line và supervisor dựng trên máy này:
+Yes. It builds on two existing products, Claude Code and Codex CLI. Line and the supervisor built everything that connects them into one workflow on this machine.
 
-- Luật: `AGENTS.md`, `CLAUDE.md`, mẫu packet, tier, review gate.
-- Script gồm `codex-do.ps1`, `codex-review.ps1`, `edit-delegation-guard.ps1`, `context-guard.ps1`, các hook kiểm tra chất lượng và statusline UltraThink.
-- Kho skill dùng chung tại `D:\01_Workspaces\SKILLs-repository`.
-- Memory và handoff để phiên sau tiếp tục.
-- Backup tại `D:\01_Workspaces\agent-coding`.
+- Rules in `AGENTS.md` and `CLAUDE.md`, the packet template, tiers and the review gate.
+- Scripts including `codex-do.ps1`, `codex-review.ps1`, `edit-delegation-guard.ps1`, `context-guard.ps1`, the quality hooks and the UltraThink statusline.
+- The shared skill bank at `D:\01_Workspaces\SKILLs-repository`.
+- Memory and handoffs so the next session can continue.
+- Backups at `D:\01_Workspaces\agent-coding`.
 
-Đây là harness cá nhân, dùng chung một phần với team qua kho skill. Không phải sản phẩm đóng gói, và không có ai bảo trì ngoài Line.
+Line shares part of this personal harness with the team through the skill bank. It is not a packaged product. Line alone maintains it.
